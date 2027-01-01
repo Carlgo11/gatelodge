@@ -40,9 +40,10 @@ function commentsIn(text: string): { text: string; at: number }[] {
 }
 /** What is written anew as a whole has no place for them. */
 function requireNoComment(text: string, start: number, end: number): void {
-  if (commentsIn(text).some(({ at }) => at >= start && at < end))
-    throw new Error("A comment in the file would be lost. Change it in a text editor");
+  if (commentsIn(text).some(({ at }) => at >= start && at < end)) throw new Error(LOST);
 }
+
+const LOST = "A comment in the file would be lost. Change it in a text editor";
 
 interface Entry {
   match: Match;
@@ -126,6 +127,8 @@ function writeList(
   { entries, indent, end }: List,
   wanted: readonly Match[],
   meaning: Meaning,
+  /** Gets what is left out, with the comments in it. */
+  gone: Entry[],
 ): string {
   const free = new Set(entries);
   const notes = ({ start, end }: Entry) =>
@@ -169,8 +172,7 @@ function writeList(
           "It is not clear where a comment in the file belongs. Change it in a text editor",
         );
       const was = group ? undefined : take(isIt);
-      if (was && notes(was) > commentsIn(was.above + was.behind).length)
-        throw new Error("A comment in the file would be lost. Change it in a text editor");
+      if (was && notes(was) > commentsIn(was.above + was.behind).length) throw new Error(LOST);
       if (was) place = entries.indexOf(was);
       const text = (was?.above ?? "") + item(match, indent).join(eol) + (was?.behind ?? "") + eol;
       return { place, text: text + (was ? spaceAfter(was) : "") };
@@ -179,10 +181,16 @@ function writeList(
     const { of } = (match as Record<string, { of: Match[] }>)[group] as { of: Match[] };
     const changed =
       text.slice(old.start, old.inner.start) +
-      writeList(text, old.inner, of, meaning) +
+      writeList(text, old.inner, of, meaning, gone) +
       text.slice(old.inner.end, old.end);
     return { place, text: whole(changed) + spaceAfter(old) };
   });
+  // A comment set apart between two stays, whichever of them goes.
+  for (const entry of free) {
+    gone.push(entry);
+    const space = spaceAfter(entry);
+    if (commentsIn(space).length > 0) parts.push({ place: entries.indexOf(entry), text: space });
+  }
   const written = parts
     .sort((one, other) => one.place - other.place)
     .map((part) => part.text)
@@ -216,10 +224,21 @@ export function replaceMatch(
   const whole: Match = wanted.length === 1 ? (wanted[0] as Match) : { all: { of: [...wanted] } };
   if (meaning(match.toJSON() as Match) === meaning(whole)) return text;
   const list = listIn(text, match);
-  if (list?.type === "all")
-    return (
-      text.slice(0, list.start) + writeList(text, list, wanted, meaning) + text.slice(list.end)
-    );
+  if (list?.type === "all") {
+    const gone: Entry[] = [];
+    const next =
+      text.slice(0, list.start) +
+      writeList(text, list, wanted, meaning, gone) +
+      text.slice(list.end);
+    const left = commentsIn(next).map((one) => one.text);
+    for (const { text: note, at } of commentsIn(text)) {
+      if (gone.some(({ start, end }) => at >= start && at < end)) continue;
+      const found = left.indexOf(note);
+      if (found < 0) throw new Error(LOST);
+      left.splice(found, 1);
+    }
+    return next;
+  }
   const [start, end] = rangeOf(match);
   const line = lineAt(text, start);
   const isBlock = !match.flow && /^ *$/.test(text.slice(line, start));

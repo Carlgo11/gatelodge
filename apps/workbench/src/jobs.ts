@@ -24,37 +24,60 @@ const LANE: Record<Work, Lane> = {
   compare: "slow",
   pack: "slow",
 };
-/** For one person in each lane, whether it runs or waits. */
+/** For one person in each lane, from before the request is read until the answer is sent. */
 const EACH = 2;
-const MAX_ANSWER = 64 * 1024 * 1024;
+/** More than files of the largest size need, with what the page shows of them. */
+const MAX_ANSWER = 12 * 1024 * 1024;
 const TOO_LONG =
   "This took too long or needed too much memory, and was stopped. Use fewer or simpler rules";
 
-/** Lets a few run at once and a few more wait. */
+/** Lets a few run at once and a few more wait. Whoever leaves gives up the place in the queue. */
 function gate({ atOnce, waiting: most }: (typeof LANES)[Lane]) {
   let running = 0;
   const waiting: (() => void)[] = [];
-  const held = new Map<string, number>();
-  return async <T>(who: string, work: () => Promise<T>): Promise<T> => {
-    const mine = held.get(who) ?? 0;
-    if (mine >= EACH || (running >= atOnce && waiting.length >= most))
-      throw new Rejected(503, "busy");
-    held.set(who, mine + 1);
+  const turn = (signal?: AbortSignal) =>
+    new Promise<void>((go, leave) => {
+      const gone = () => {
+        const at = waiting.indexOf(next);
+        if (at >= 0) waiting.splice(at, 1);
+        leave(new Rejected(503, "busy"));
+      };
+      const next = () => {
+        signal?.removeEventListener("abort", gone);
+        go();
+      };
+      if (signal?.aborted) return gone();
+      waiting.push(next);
+      signal?.addEventListener("abort", gone, { once: true });
+    });
+  return async <T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    if (running < atOnce) running++;
+    else if (waiting.length >= most) throw new Rejected(503, "busy");
+    else await turn(signal);
     try {
-      if (running >= atOnce) await new Promise<void>((go) => waiting.push(go));
-      else running++;
-      try {
-        return await work();
-      } finally {
-        const next = waiting.shift();
-        if (next) next();
-        else running--;
-      }
+      return await work();
     } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+/** Counts what one person has under way, and returns how to end it. */
+function counter() {
+  const held = new Map<string, number>();
+  return (who: string): (() => void) => {
+    const mine = held.get(who) ?? 0;
+    if (mine >= EACH) throw new Rejected(503, "busy");
+    held.set(who, mine + 1);
+    let isHeld = true;
+    return () => {
+      if (!isHeld) return;
+      isHeld = false;
       const left = (held.get(who) ?? 1) - 1;
       if (left > 0) held.set(who, left);
       else held.delete(who);
-    }
+    };
   };
 }
 
@@ -64,7 +87,12 @@ interface Around {
   /** Instead of those of the lanes. */
   milliseconds?: number;
 }
-async function run(name: Work, given: Given, around: Around, signal?: AbortSignal) {
+async function run(
+  name: Work,
+  given: Given,
+  around: Around,
+  signal?: AbortSignal,
+): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "workspace-"));
   try {
     if (signal?.aborted) throw new Error("Nobody waits for it");
@@ -92,10 +120,11 @@ async function run(name: Work, given: Given, around: Around, signal?: AbortSigna
     signal?.addEventListener("abort", stop);
     try {
       const [out] = await Promise.all([new Response(program.stdout).text(), program.exited]);
-      if (program.signalCode || program.exitCode !== 0) return { refused: TOO_LONG };
+      if (program.signalCode || program.exitCode !== 0)
+        return JSON.stringify({ refused: TOO_LONG });
       const { answer, failed } = JSON.parse(out) as { answer?: object; failed?: string };
       if (!answer) throw Object.assign(new Error(), { name: failed ?? "unknown" });
-      return answer;
+      return JSON.stringify(answer);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", stop);
@@ -106,9 +135,14 @@ async function run(name: Work, given: Given, around: Around, signal?: AbortSigna
   }
 }
 
-/** Does one piece of work for one person. */
 export function jobs(around: Around) {
   const lanes = { quick: gate(LANES.quick), slow: gate(LANES.slow) };
-  return (name: Work, who: string, given: Given, signal?: AbortSignal) =>
-    lanes[LANE[name]](who, () => run(name, given, around, signal));
+  const people = { quick: counter(), slow: counter() };
+  return {
+    /** Before anything of a request is read, because that takes memory too. */
+    hold: (name: Work, who: string) => people[LANE[name]](who),
+    /** The answer as JSON. */
+    perform: (name: Work, given: unknown, signal?: AbortSignal) =>
+      lanes[LANE[name]](() => run(name, given as Given, around, signal), signal),
+  };
 }

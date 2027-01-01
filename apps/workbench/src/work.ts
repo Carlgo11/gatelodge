@@ -53,22 +53,37 @@ function cases({ files, own }: Given, catalog: Catalog) {
   return withPage(own.length === 0 ? rest : [...rest, file], catalog);
 }
 
+/** What the page lists at most. A file can lead to very many lines, and very long ones. */
+const MOST_LINES = 300;
+const short = (line: string) => (line.length > 500 ? `${line.slice(0, 500)}…` : line);
+function listed(lines: readonly string[]): string[] {
+  const more = lines.length - MOST_LINES;
+  return [...lines.slice(0, MOST_LINES).map(short), ...(more > 0 ? [`And ${more} more`] : [])];
+}
+
 const WORK = {
   read: async ({ files }: Given, { catalog }: Around) => withPage(files, catalog),
   change: async ({ files, change }: Given, { catalog }: Around) =>
     withPage(changeDraft(files, change as Change, catalog), catalog),
   cases: async (given: Given, { catalog }: Around) => cases(given, catalog),
-  check: ({ files }: Given, { catalog, limits }: Around) => checkDraft(files, catalog, limits),
+  check: async ({ files }: Given, { catalog, limits }: Around) => {
+    const { problems, warnings, ...rest } = await checkDraft(files, catalog, limits);
+    const wrong = problems.length;
+    return { ...rest, wrong, problems: listed(problems), warnings: listed(warnings) };
+  },
   try: async ({ files, question }: Given, { catalog, limits }: Around) => {
     const [answer] = await simulate(files, [question as Question], catalog, limits);
     if (!answer) throw new NoAnswer("Cerbos gave no answer");
     return answer;
   },
-  compare: ({ before = [], after = [] }: Given, { catalog, limits }: Around) =>
-    compareDrafts(before, after, catalog, limits),
+  compare: async ({ before = [], after = [] }: Given, { catalog, limits }: Around) => {
+    const { different, ran, warnings } = await compareDrafts(before, after, catalog, limits);
+    const shown = different.slice(0, MOST_LINES).map((one) => ({ ...one, name: short(one.name) }));
+    return { ran, changed: different.length, different: shown, warnings: listed(warnings) };
+  },
   pack: async ({ files, name }: Given, { catalog, limits }: Around) => {
     const { problems } = await checkDraft(files, catalog, limits);
-    if (problems.length > 0) return { problems };
+    if (problems.length > 0) return { problems: listed(problems) };
     try {
       return pack(withCases(files, catalog), catalog, name);
     } catch (error) {

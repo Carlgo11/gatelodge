@@ -56,14 +56,16 @@ export function caseFile(
     add(title + AGAIN, { ...question, ...better }, true);
   }
   const all = [...tests.values()];
+  // By place, as they are read, so that the order they were added in makes no other file.
+  const titles = all.flatMap(({ expected }) => [...expected.keys()]);
   const names = (place: Question["resource"]) => `${place.application} ${place.key}`;
   const resources = new Map(all.map(({ place }) => [`${place.kind} ${names(place)}`, place]));
   const lines = [
     `name: ${flow(name.replace("_test.yaml", ""))}`,
     "principals:",
-    ...[...principals].map(
-      ([title, attr]) =>
-        `  ${flow(title)}: ${flow({ id: "person", roles: ["authenticated"], attr })}`,
+    ...titles.map(
+      (title) =>
+        `  ${flow(title)}: ${flow({ id: "person", roles: ["authenticated"], attr: principals.get(title) })}`,
     ),
     "resources:",
     ...[...resources].map(
@@ -152,8 +154,9 @@ const suite = z.strictObject({
  * file that the page writes has to be exactly what it would write, or something in it would be lost.
  */
 export function readCases({ name, text }: File): OwnCase[] | null {
+  if (text.trim() === "") return [];
   const cases = casesIn(text);
-  if (name !== OWN || !cases || cases.length === 0) return cases;
+  if (name !== OWN || !cases) return cases;
   const version = /policyVersion: (\w+), attr/.exec(text)?.[1] ?? "";
   const same = (one: string) => one.replaceAll("\r\n", "\n");
   try {
@@ -163,7 +166,6 @@ export function readCases({ name, text }: File): OwnCase[] | null {
   }
 }
 function casesIn(text: string): OwnCase[] | null {
-  if (text.trim() === "") return [];
   let parsed: unknown;
   try {
     parsed = Bun.YAML.parse(text);

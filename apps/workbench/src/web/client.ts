@@ -94,6 +94,9 @@ async function attempt(work: () => Promise<void>, where: HTMLElement = status): 
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
   const focused = document.activeElement as HTMLElement | null;
   for (const one of buttons) one.disabled = true;
+  // What is typed into a dialog now would not be in what was sent.
+  const fields = dialog.querySelector<HTMLElement>(".fields");
+  if (fields) fields.inert = true;
   where.className = "";
   where.textContent = "";
   try {
@@ -105,6 +108,7 @@ async function attempt(work: () => Promise<void>, where: HTMLElement = status): 
   } finally {
     isBusy = false;
     for (const one of buttons) one.disabled = false;
+    if (fields) fields.inert = false;
     if (focused?.isConnected && document.activeElement === document.body) focused.focus();
   }
 }
@@ -148,6 +152,7 @@ async function change(wanted: Change) {
 /** Whether something would be lost by closing it with the Escape key. */
 let keepOpen = () => false;
 dialog.addEventListener("cancel", (event) => {
+  if (isBusy) return event.preventDefault();
   if (!keepOpen()) return;
   event.preventDefault();
   const problem = dialog.querySelector('[role="alert"]');
@@ -162,7 +167,7 @@ function open(
   const problem = el("p", { role: "alert" });
   dialog.replaceChildren(
     el("h2", { id: "dialog-title" }, title),
-    ...body,
+    el("div", { class: "fields" }, ...body),
     problem,
     el(
       "div",
@@ -615,7 +620,9 @@ function showCases() {
     other.length > 0 ? el("p", {}, `Also run: ${other.join(", ")}`) : "",
     button("Run all cases", "main", () =>
       attempt(async () => {
-        result.replaceChildren(...checked(await ask<Checked>("/api/check", { files })));
+        result.replaceChildren(
+          ...checked(await ask<Checked & { wrong: number }>("/api/check", { files })),
+        );
       }, result),
     ),
     result,
@@ -628,15 +635,17 @@ const some = (names: readonly string[], look: string) =>
         el("ul", { class: look }, ...names.slice(0, 100).map((one) => el("li", {}, one))),
         ...(names.length > 100 ? [el("p", {}, `And ${names.length - 100} more`)] : []),
       ];
-const checked = ({ problems, warnings, ran, unsure }: Checked): HTMLElement[] => [
+const checked = ({
+  wrong,
+  problems,
+  warnings,
+  ran,
+  unsure,
+}: Checked & { wrong: number }): HTMLElement[] => [
   el(
     "p",
     {},
-    el(
-      "strong",
-      {},
-      problems.length > 0 ? `${problems.length} wrong` : "Nothing wrong in the cases that were run",
-    ),
+    el("strong", {}, wrong > 0 ? `${wrong} wrong` : "Nothing wrong in the cases that were run"),
     `. ${ran.made} made cases and ${ran.own} of your own. Other requests may be decided differently.`,
   ),
   ...(unsure > 0
@@ -696,17 +705,20 @@ onFiles("files", async (chosen) => {
   );
 });
 onFiles("others", async (chosen) => {
-  const { different, ran, warnings } = await ask<Compared>("/api/compare", {
-    before: chosen,
-    after: files,
-  });
+  const { different, changed, ran, warnings } = await ask<Compared & { changed: number }>(
+    "/api/compare",
+    {
+      before: chosen,
+      after: files,
+    },
+  );
   open("Your draft, compared with these files", [
     el(
       "p",
       {},
       different.length === 0
         ? `No difference in the ${ran} cases that were run. Other requests may be decided differently.`
-        : `${different.length} of ${ran} cases are decided differently.`,
+        : `${changed} of ${ran} cases are decided differently.`,
     ),
     ...some(
       different.map(

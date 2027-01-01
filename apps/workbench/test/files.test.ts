@@ -98,3 +98,21 @@ test("P2-6 two cases that only sound like one that asks again stay two", () => {
   ];
   expect(readCases(caseFile(OWN, cases, "draft_1"))).toEqual(cases);
 });
+
+test("P2-7 cases for places in any order are read back, and a file without cases keeps what it says", () => {
+  const question = made()[0]?.question;
+  if (!question) throw new Error("No case");
+  const at = (name: string, application: string): OwnCase => ({
+    name,
+    question: { ...question, resource: { ...question.resource, application } },
+    expected: "deny",
+  });
+  const cases = [at("first", "demo"), at("2", "wiki"), at("third", "demo"), at("1", "wiki")];
+  const read = readCases(caseFile(OWN, cases, "draft_1"));
+  expect(read?.map(({ name }) => name).toSorted()).toEqual(["1", "2", "first", "third"]);
+  expect(readCases(caseFile(OWN, [...(read ?? []), at("last", "demo")], "draft_1"))).toHaveLength(
+    5,
+  );
+  const text = "# Asked for\nname: a\nprincipals: {}\nresources: {}\ntests: []\n";
+  expect(readCases({ name: OWN, text })).toBeNull();
+});

@@ -357,3 +357,61 @@ test("P2-3 comments go with the rule or the condition they are about, or the cha
     }),
   ).toThrow("comment");
 });
+
+test("P2-3 a comment between two conditions stays when one of them goes", () => {
+  const one = (code: string) => `              - expr: '${S}.country.code == "${code}"'\n`;
+  const text = policy(
+    ruleText(
+      `      condition:\n        match:\n          all:\n            of:\n              - expr: ${GRANT}\n${one("SE")}\n              # About what follows.\n\n${one("NO")}`,
+    ),
+  );
+  for (const at of [0, 1]) {
+    const next = change(text, (rules) => {
+      const all = rules.flatMap(({ when }) => when);
+      rules.splice(0, rules.length, { place: {}, when: all.toSpliced(at, 1) });
+    });
+    expect(next).toContain("# About what follows.");
+    expect(next).toContain(at === 0 ? '"NO"' : '"SE"');
+  }
+});
+
+test("P2-3 whatever goes from a file with comments, only its own comments go with it", () => {
+  let [changes, refusals] = [0, 0];
+  for (let seed = 1; seed <= 400; seed++) {
+    const { rules, below, pick } = makeUp(seed);
+    const [file] = changeDraft([], set(rules("application")), catalog);
+    if (!file) throw new Error("No file");
+    let n = 0;
+    const lines = file.text.split("\n").flatMap((line) => {
+      const indent = /^ */.exec(line)?.[0] ?? "";
+      const isItem = /^ +- (expr|any|all)/.test(line);
+      const note = () => `${indent}# Note ${++n}.`;
+      if (!isItem) return [line];
+      return [
+        ...(below(3) === 0 ? ["", note(), ""] : []),
+        ...(below(3) === 0 ? [note()] : []),
+        line,
+      ];
+    });
+    const text = lines.join("\n");
+    const before = rulesIn(files(text));
+    const all = before.flatMap(({ place, when }) => when.map((one) => ({ place, when: [one] })));
+    if (all.length < 2) continue;
+    const left = all.toSpliced(all.indexOf(pick(all)), 1);
+    let next: string;
+    try {
+      next = changeDraft(files(text), set(left), catalog)[0]?.text ?? "";
+    } catch (error) {
+      expect(error).toBeInstanceOf(NotChanged);
+      refusals++;
+      continue;
+    }
+    changes++;
+    // A note set apart by empty lines belongs to no condition, unless it is inside one that goes.
+    const apart = (given: string) =>
+      [...given.matchAll(/\n\n {14}(# Note \d+\.)\n\n/g)].map(([, note = ""]) => note);
+    for (const note of apart(text)) expect(next, `seed ${seed}`).toContain(note);
+  }
+  expect(changes).toBeGreaterThan(100);
+  expect(refusals).toBeLessThan(changes);
+});

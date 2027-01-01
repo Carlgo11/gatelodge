@@ -160,6 +160,21 @@ test("P3-4 what was imported is exported with the same bytes, and a refusal chan
   await expect(page.getByText("odd.yaml is no text in UTF-8")).toBeVisible();
   await expect(page.getByText("Country is Sweden or Norway")).toBeVisible();
 
+  // Nothing can be typed while a rule is being saved, because it would not be in it.
+  await page.route("**/api/change", async (route) => {
+    await new Promise((go) => setTimeout(go, 800));
+    await route.continue();
+  });
+  await page.getByRole("button", { name: /^Edit: open/ }).click();
+  await dialog.getByRole("button", { name: "Remove Norway" }).click();
+  const fields = dialog.locator(".fields");
+  await button(page, "Save rule").click();
+  await expect(fields).toHaveAttribute("inert", "");
+  await expect(dialog).toBeHidden();
+  await page.unroute("**/api/change");
+  await button(page, "Undo").click();
+  await expect(page.getByText("Country is Sweden or Norway")).toBeVisible();
+
   // Escape does not drop what was filled in.
   await page.getByRole("button", { name: /^Edit: open/ }).click();
   await dialog.getByRole("button", { name: "Remove Norway" }).click();

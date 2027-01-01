@@ -29,7 +29,8 @@ function start({ hangs = false, milliseconds = 0 } = {}) {
       begin: async () => ({ url: "https://issuer.example.test/", transaction: {} }),
       finish: async (query: string) => {
         if (query.includes("bad")) throw new SignInFailed("access_denied");
-        return { subject: "someone", reference: "r".repeat(43) };
+        const subject = new URLSearchParams(query).get("who") ?? "someone";
+        return { subject, reference: "r".repeat(43), about: {} };
       },
     } as never,
   });
@@ -38,10 +39,12 @@ function start({ hangs = false, milliseconds = 0 } = {}) {
       .getSetCookie()
       .find((one) => one.startsWith(`${name}=`))
       ?.split(";")[0] ?? "";
-  const signIn = async () => {
+  const signIn = async (who: string = crypto.randomUUID()) => {
     const begun = await app.request("/auth/login");
     const transaction = cookieOf(begun, "__Host-workspace-sign-in");
-    const done = await app.request("/auth/callback?code=x", { headers: { cookie: transaction } });
+    const done = await app.request(`/auth/callback?code=x&who=${who}`, {
+      headers: { cookie: transaction },
+    });
     const cookie = cookieOf(done, "__Host-workspace-session");
     const page = await (await app.request("/", { headers: { cookie } })).text();
     return {
@@ -158,7 +161,7 @@ test("P3-5 too much is refused, and what cannot be simulated is no decision", as
 
 test("P3-5 only some simulations run at once, and the others are told to wait", async () => {
   const { signIn, post } = start({ hangs: true });
-  const people = await Promise.all(Array.from({ length: 6 }, signIn));
+  const people = await Promise.all(Array.from({ length: 6 }, () => signIn()));
   const all = await Promise.all(
     people.flatMap((one) => [1, 2, 3].map(() => post("/api/check", { files }, one))),
   );
@@ -237,6 +240,78 @@ test("P3-1 others can begin any number of sign-ins, and a request needs the page
   const session = await signIn();
   for (const origin of ["https://evil.example", ""])
     expect((await post("/api/read", { files }, session, origin)).status, origin).toBe(403);
+});
+
+test("P3-5 the limits are those of a person, however often they sign in", async () => {
+  const { signIn, post } = start({ hangs: true });
+  const mine = await Promise.all([1, 2, 3].map(() => signIn("robin")));
+  const states = await Promise.all(
+    mine.map(async (one) => (await post("/api/check", { files }, one)).status),
+  );
+  expect(states.toSorted()).toEqual([200, 200, 503]);
+  const other = await signIn("kim");
+  for (let n = 0; n < 5; n++) await signIn("robin");
+  // Robin's oldest have ended, and nobody else's.
+  const reads = async (who: { cookie: string; csrf: string }) =>
+    (await post("/api/read", { files }, who)).status;
+  expect([await reads(mine[0] ?? other), await reads(other)]).toEqual([401, 200]);
+});
+
+test("P3-5 a request holds a place while it arrives and until its answer is taken", async () => {
+  const { app, signIn, post } = start();
+  const session = await signIn();
+  const slowly = () => {
+    let end = () => {};
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("{"));
+        end = () => controller.close();
+      },
+    });
+    const headers = {
+      cookie: session.cookie,
+      "x-csrf-token": session.csrf,
+      origin: "https://policies.example.test",
+    };
+    return { answer: app.request("/api/read", { method: "POST", headers, body }), end };
+  };
+  const two = [slowly(), slowly()];
+  await Bun.sleep(200);
+  expect((await post("/api/read", { files }, session)).status).toBe(503);
+  for (const { answer, end } of two) {
+    end();
+    expect((await answer).status).toBe(400);
+  }
+  const read = () => post("/api/read", { files }, session);
+  const [taken, left] = [await read(), await read()];
+  expect((await read()).status).toBe(503);
+  expect((await taken.json()).files).toEqual(files);
+  await left.body?.cancel();
+  expect((await read()).status).toBe(200);
+});
+
+test("P3-5 whoever leaves the queue gives up the place in it", async () => {
+  const { app, signIn, post } = start({ hangs: true, milliseconds: 1500 });
+  const people = await Promise.all(Array.from({ length: 5 }, () => signIn()));
+  const leave = new AbortController();
+  const ask = ({ cookie, csrf }: { cookie: string; csrf: string }, signal?: AbortSignal) =>
+    app.request("/api/check", {
+      method: "POST",
+      headers: { cookie, "x-csrf-token": csrf, origin: "https://policies.example.test" },
+      body: JSON.stringify({ files }),
+      ...(signal ? { signal } : {}),
+    });
+  const [first, ...others] = people as [(typeof people)[0], ...typeof people];
+  const running = [ask(first), ask(first)];
+  await Bun.sleep(50);
+  const waiting = others.slice(0, 3).flatMap((one) => [1, 2].map(() => ask(one, leave.signal)));
+  await Bun.sleep(50);
+  const last = others[3] ?? first;
+  expect((await post("/api/check", { files }, last)).status).toBe(503);
+  leave.abort();
+  await Promise.allSettled(waiting);
+  expect((await ask(last)).status).toBe(200);
+  await Promise.all(running);
 });
 
 test("P3-6 the log names routes, and nothing of a draft", async () => {

@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { z } from "zod";
 import { type relyingParty, SignInFailed, type Transaction } from "../../demo/src/relying-party.ts";
@@ -7,7 +6,6 @@ import type { Catalog } from "../../iam/src/policy-catalog.ts";
 import type { Brand } from "../../iam/src/web/branding.ts";
 import { Rejected } from "../../iam/src/web/errors.ts";
 import {
-  body,
   type C,
   cookieOptions,
   type Env,
@@ -21,7 +19,7 @@ import { jobs } from "./jobs.ts";
 import { signInPage, workspacePage } from "./page.ts";
 import { MOST, requests } from "./requests.ts";
 import type { Limits } from "./simulate.ts";
-import type { Given, Work } from "./work.ts";
+import type { Work } from "./work.ts";
 
 interface Options {
   brand: Brand;
@@ -43,7 +41,11 @@ const COOKIES = {
 } as const;
 /** Nobody can ask later whether the grant still holds, so using a session does not extend it. */
 const SESSION = 60 * 60_000;
+/** Of one person. A further one ends the oldest. */
+const SESSIONS_EACH = 5;
 const TRANSACTION = 10 * 60_000;
+/** For a request to arrive, and for its answer to leave. */
+const TRANSFER = 30_000;
 
 /** Entries by a random key, each for the same time. The oldest make room for new ones. */
 class Store<T> {
@@ -51,8 +53,13 @@ class Store<T> {
   constructor(
     private readonly lifetime: number,
     private readonly clock: () => number,
+    /** How many can have the same value. */
+    private readonly each: number,
   ) {}
   add(value: T): string {
+    const same = [...this.entries].filter(([, entry]) => entry.value === value);
+    for (const [key] of same.slice(0, Math.max(0, same.length - this.each + 1)))
+      this.entries.delete(key);
     for (const [key, { until }] of this.entries)
       if (until <= this.clock() || this.entries.size >= 1000) this.entries.delete(key);
       else break;
@@ -70,6 +77,68 @@ class Store<T> {
     return value;
   }
 }
+/** Null if it is too large. Slow senders are cut off, because what has come already takes memory. */
+async function textOf(request: Request): Promise<string | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  let isLate = false;
+  const timer = setTimeout(() => {
+    isLate = true;
+    reader.cancel().catch(() => {});
+  }, TRANSFER);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (isLate) throw new Rejected(400, "invalid_request");
+      if (done) return Buffer.concat(parts).toString();
+      size += value.length;
+      if (size > MOST.request) {
+        reader.cancel().catch(() => {});
+        return null;
+      }
+      parts.push(value);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+/** In parts, as fast as they are taken. Says when nothing of it is held any more. */
+function sending(text: string, done: () => void): ReadableStream<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  let at = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  const end = () => {
+    clearTimeout(timer);
+    done();
+  };
+  return new ReadableStream({
+    start(controller) {
+      timer = setTimeout(() => {
+        controller.error(new Error("Nobody takes the answer"));
+        done();
+      }, TRANSFER);
+    },
+    pull(controller) {
+      if (at >= bytes.length) {
+        controller.close();
+        return end();
+      }
+      controller.enqueue(bytes.subarray(at, at + 65_536));
+      at += 65_536;
+    },
+    cancel: end,
+  });
+}
+
 /**
  * A sign-in that has only begun stays with the browser, which can't read it. Kept here, anyone could
  * begin so many that there is no room for others. Its code works once at the issuer.
@@ -109,7 +178,7 @@ export function createWorkspace(options: Options) {
     ),
   ];
   const transactions = sealed<Transaction>(TRANSACTION, clock);
-  const sessions = new Store<true>(SESSION, clock);
+  const sessions = new Store<string>(SESSION, clock, SESSIONS_EACH);
   const work = jobs({ catalog, limits, ...(milliseconds ? { milliseconds } : {}) });
 
   protect(app, {
@@ -139,9 +208,10 @@ export function createWorkspace(options: Options) {
     deleteCookie(c, COOKIES.transaction, cookieOptions);
     // Never starts over by itself, or a refusal would become a loop.
     const failed = (why: string) => c.html(signInPage(brand, why), 400);
+    let subject: string;
     if (!transaction) return failed("This sign-in was started too long ago. Try again.");
     try {
-      await party.finish(new URL(c.req.url).search, transaction);
+      ({ subject } = await party.finish(new URL(c.req.url).search, transaction));
     } catch (error) {
       if (error instanceof SignInFailed)
         return failed(
@@ -152,7 +222,7 @@ export function createWorkspace(options: Options) {
       throw error;
     }
     sessions.take(keyOf(c));
-    setCookie(c, COOKIES.session, sessions.add(true), cookieOptions);
+    setCookie(c, COOKIES.session, sessions.add(subject), cookieOptions);
     return c.redirect("/");
   });
 
@@ -172,14 +242,24 @@ export function createWorkspace(options: Options) {
   // With a new token, for a page that stayed open while someone signed in again.
   app.get("/api/catalog", guard, (c) => c.json({ ...catalog, places, csrf: tokenFor(keyOf(c)) }));
 
-  const small = bodyLimit({
-    maxSize: MOST.request,
-    onError: (c) => c.json({ error: "too_large" }, 413),
-  });
   const answers = (name: Work) =>
-    app.post(`/api/${name}`, guard, small, async (c) => {
-      const given = (await body(c, requests[name] as z.ZodType<unknown>)) as Given;
-      return c.json(await work(name, keyOf(c), given, c.req.raw.signal));
+    app.post(`/api/${name}`, guard, async (c) => {
+      const done = work.hold(name, sessions.get(keyOf(c)) ?? "");
+      try {
+        const text = await textOf(c.req.raw);
+        if (text === null) {
+          done();
+          return c.json({ error: "too_large" }, 413);
+        }
+        const schema: z.ZodType<unknown> = requests[name];
+        const given = schema.safeParse(parsed(text));
+        if (!given.success) throw new Rejected(400, "invalid_request");
+        const answer = await work.perform(name, given.data, c.req.raw.signal);
+        return c.body(sending(answer, done), 200, { "content-type": "application/json" });
+      } catch (error) {
+        done();
+        throw error;
+      }
     });
   for (const name of Object.keys(requests) as Work[]) answers(name);
   return app;
