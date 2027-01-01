@@ -1,5 +1,5 @@
-// U1-5 to U1-7: the built program, with the real Helm and kubectl, against disposable clusters. The
-// first enforces network policies and the second does not.
+// U1-5 to U1-7: the built program, with the real Helm and kubectl, against disposable clusters. All but
+// one enforce network policies. Without the name of a part, all of them run.
 import { join } from "node:path";
 import {
   build as buildImage,
@@ -44,16 +44,19 @@ async function prepare(cluster: Cluster, tools: Tools) {
       ...["-addext", `subjectAltName=${hosts.map((host) => `DNS:${host}`).join(",")}`],
       ...["-keyout", at(`${name}.key`), "-out", at(`${name}.pem`)],
     ]);
+  const others = load(cluster, [
+    ...Object.values(values.images).map((image) => ({ from: image, as: image })),
+    { from: postgres?.[0] ?? "", as: "test/postgres:latest" },
+    { from: curl?.[0] ?? "", as: "test/curl:latest" },
+  ]);
   const [digest] = await Promise.all([
     buildImage(cluster, "first").then((tag) => loadBuilt(cluster, tag)),
-    load(cluster, [
-      ...Object.values(values.images).map((image) => ({ from: image, as: image })),
-      { from: postgres?.[0] ?? "", as: "test/postgres:latest" },
-      { from: curl?.[0] ?? "", as: "test/curl:latest" },
-    ]),
     certificate("database", ["postgres.database.svc"], "1"),
     certificate("public", HOSTS, "90"),
-    kubectl(cluster, ["apply", "-f", "-"], await read("tests/chart/probes.yaml")),
+    // Kubernetes waits longer each time it does not find an image.
+    others.then(async () =>
+      kubectl(cluster, ["apply", "-f", "-"], await read("tests/chart/probes.yaml")),
+    ),
   ]);
   await kubectl(cluster, ["apply", "-f", "-"], await read("tests/ssoctl/rights.yaml"));
   // Outside the work tree this test runs in, or it is refused.
@@ -84,6 +87,7 @@ async function prepare(cluster: Cluster, tools: Tools) {
     ),
   ]);
   await kubectl(cluster, ["rollout", "status", "-n", "database", "deployment/postgres"]);
+  await cluster.certManager;
   return { digest, roles: await Bun.file(join(folder, "roles.sql")).text() };
 }
 
@@ -176,6 +180,20 @@ async function beforeInstalling(cluster: Cluster, tools: Tools, folder: string, 
   step("it finds a missing Secret, roles that may do too much and a wrong address");
 }
 
+async function makeOwner(cluster: Cluster, tools: Tools) {
+  const real = inTerminal(
+    tools,
+    ["owner", "init", ...PLACE],
+    await accessOf(cluster, "owner-commands"),
+  );
+  await real.see(/address:/);
+  real.type(`${OWNER}\n`);
+  await real.see(/name:/);
+  real.type("Canary Person\n");
+  const done = await real.ended();
+  equal(done.code, 0, done.screen);
+  return codeFrom(done.screen.replaceAll("\r", ""));
+}
 async function firstOwner(cluster: Cluster, tools: Tools) {
   const env = await accessOf(cluster, "owner-commands");
   const init = ["owner", "init", ...PLACE];
@@ -235,14 +253,7 @@ async function firstOwner(cluster: Cluster, tools: Tools) {
   await kubectl(cluster, ["delete", "job", JOB, "-n", "sso"]);
   step("only its own job is removed");
 
-  const real = start(init);
-  await real.see(/address:/);
-  real.type(`${OWNER}\n`);
-  await real.see(/name:/);
-  real.type("Canary Person\n");
-  const done = await real.ended();
-  equal(done.code, 0, done.screen);
-  const code = codeFrom(done.screen.replaceAll("\r", ""));
+  const code = await makeOwner(cluster, tools);
   const again = start(init);
   await again.see(/address:/);
   again.type(`${OWNER}\n`);
@@ -278,7 +289,7 @@ async function afterInstalling(cluster: Cluster, tools: Tools, folder: string) {
   step("it compares with what is installed");
 }
 
-async function install(cluster: Cluster, tools: Tools) {
+async function ready(cluster: Cluster, tools: Tools) {
   step("the cluster is up");
   const { digest, roles } = await prepare(cluster, tools);
   const folder = join(tools.folder, "cluster");
@@ -286,13 +297,28 @@ async function install(cluster: Cluster, tools: Tools) {
   const image = { repository: `${cluster.name}/gatelodge`, digest };
   await fillIn(folder, { ...SETTINGS, image });
   step("images, Secrets and the folder are ready");
+  return { folder, roles };
+}
+async function install(cluster: Cluster, tools: Tools) {
+  const { folder, roles } = await ready(cluster, tools);
   await beforeInstalling(cluster, tools, folder, roles);
-
   await helm(cluster, tools, folder, "install");
   step("Helm installed the files it named");
   await firstOwner(cluster, tools);
   await afterInstalling(cluster, tools, folder);
-  await operate(cluster, tools, folder);
+  await operate(cluster, tools, folder, "everyday");
+  await checkLogs(cluster);
+}
+async function renewals(cluster: Cluster, tools: Tools) {
+  const { folder, roles } = await ready(cluster, tools);
+  await psql(cluster, roles);
+  await helm(cluster, tools, folder, "install");
+  await makeOwner(cluster, tools);
+  step("the chart is installed, and the first owner has a code");
+  await operate(cluster, tools, folder, "renewals");
+  await checkLogs(cluster);
+}
+async function checkLogs(cluster: Cluster) {
   const logs = await tryKubectl(cluster, [
     ...["logs", "-n", "sso", "-l", "app.kubernetes.io/name=gatelodge", "--all-containers"],
     ...["--tail=-1", "--ignore-errors", "--max-log-requests=30"],
@@ -320,11 +346,21 @@ async function unenforced(cluster: Cluster, tools: Tools) {
   step("it finds a cluster that does not enforce network rules");
 }
 
+const PARTS: Record<string, (tools: Tools) => Promise<void>> = {
+  everyday: (tools) => withCluster((cluster) => install(cluster, tools), FAST_SECRETS),
+  others: async (tools) => {
+    await checkSafeStart(tools);
+    step("a hostile folder changes nothing");
+    await checkFolder(tools);
+    step("an empty folder becomes settings that Helm accepts");
+    await withCluster((cluster) => renewals(cluster, tools), FAST_SECRETS);
+    await withCluster((cluster) => unenforced(cluster, tools), "--disable-network-policy");
+  },
+};
+const [name, ...more] = process.argv.slice(2);
+const chosen = Object.entries(PARTS).filter(([part]) => name === undefined || part === name);
+if (chosen.length === 0 || more.length > 0)
+  throw new Error(`usage: test:ssoctl [${Object.keys(PARTS).join("|")}]`);
 await withTools(async (tools) => {
-  await checkSafeStart(tools);
-  step("a hostile folder changes nothing");
-  await checkFolder(tools);
-  step("an empty folder becomes settings that Helm accepts");
-  await withCluster((cluster) => install(cluster, tools), FAST_SECRETS);
-  await withCluster((cluster) => unenforced(cluster, tools), "--disable-network-policy");
+  for (const [, part] of chosen) await part(tools);
 });

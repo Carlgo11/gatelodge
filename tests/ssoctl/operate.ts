@@ -494,7 +494,12 @@ async function renewed(doing: Doing) {
   step("status follows renewed certificates into nginx, the login service and the worker");
 }
 
-export async function operate(cluster: Cluster, tools: Tools, folder: string) {
+export async function operate(
+  cluster: Cluster,
+  tools: Tools,
+  folder: string,
+  which: "everyday" | "renewals",
+) {
   const [change, read] = await Promise.all([
     accessOf(cluster, "operate"),
     accessOf(cluster, "status"),
@@ -502,7 +507,7 @@ export async function operate(cluster: Cluster, tools: Tools, folder: string) {
   const doing = { cluster, tools, folder, change, read };
   // One run takes long, so it shows everything that is wrong.
   const failed: unknown[] = [];
-  const all = [
+  const everyday = [
     lookOnly,
     async () => {
       await owners(doing);
@@ -515,8 +520,8 @@ export async function operate(cluster: Cluster, tools: Tools, folder: string) {
       await removal(doing);
     },
     signOuts,
-    renewed,
   ];
-  for (const part of all) await part(doing).catch((error: unknown) => failed.push(error));
+  for (const part of which === "everyday" ? everyday : [renewed])
+    await part(doing).catch((error: unknown) => failed.push(error));
   if (failed.length > 0) throw new AggregateError(failed, failed.map(String).join("\n\n"));
 }

@@ -1,11 +1,17 @@
 // Runs every landed suite. Fails if any suite fails.
 // Lanes run side by side. Suites within one lane take turns, because every stack at once would use
-// up the networks Docker offers by default. On a small or busy computer, --stacks=2 lets only two
-// lanes use Docker at once. It runs the same suites.
+// up the networks Docker offers by default. The longest come first, because lanes may have to wait. On
+// a small or busy computer, --stacks=2 lets only two lanes use Docker at once. It runs the same suites.
 const option = Bun.argv[2] ?? "--stacks=8";
 const stacks = Number(/^--stacks=([1-9])$/.exec(option)?.[1]);
 if (!stacks || Bun.argv.length > 3) throw new Error("usage: verify.ts [--stacks=1..9]");
 const lanes = [
+  ["test:ssoctl everyday"],
+  ["test:ssoctl others"],
+  ["test:chart upgrade"],
+  ["test:chart restore"],
+  ["test:chart renew", "test:render"],
+  ["test:chart ca"],
   ["check"],
   ["test:unit"],
   ["test:policy", "test:cerbos"],
@@ -13,8 +19,6 @@ const lanes = [
   ["test:integration", "test:restore", "test:evaluate"],
   ["test:e2e"],
   ["test:login", "test:sso", "test:keys"],
-  ["test:chart"],
-  ["test:ssoctl"],
   ["audit"],
 ];
 const images = new Set(
@@ -43,7 +47,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
 
 async function run(suite: string) {
   if (stopping) return { suite, code: 1, output: "not started" };
-  const command = suite === "audit" ? ["bun", "audit"] : ["bun", "run", suite];
+  const command = suite === "audit" ? ["bun", "audit"] : ["bun", "run", ...suite.split(" ")];
   const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
   running.add(child);
   const [stdout, stderr, code] = await Promise.all([

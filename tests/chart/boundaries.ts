@@ -1,5 +1,7 @@
 // Who reaches what in the cluster, and what the proxies answer to those who do.
-import { type Cluster, kubectl, until } from "./cluster.ts";
+import { type Cluster, kubectl, tryKubectl, until } from "./cluster.ts";
+import { psql } from "./setup.ts";
+import { check, equal } from "./steps.ts";
 
 const PORTS = [3000, 3001, 3592, 3593, 4444, 4445, 8443, 8444, 8445, 8446, 8447];
 const LOGIN = "/admin/oauth2/auth/requests/login?login_challenge=unknown";
@@ -51,10 +53,7 @@ async function reached(cluster: Cluster, where: string[], all: Map<string, strin
 }
 
 /** Compares everything at once, so that one run shows every difference. */
-export async function checkBoundaries(
-  cluster: Cluster,
-  equal: (actual: unknown, expected: unknown, what: string) => void,
-) {
+export async function checkBoundaries(cluster: Cluster) {
   const all = await targets(cluster);
   const inPod = (deployment: string, container: string) => [
     ...["-n", "sso", `deployment/gatelodge-${deployment}`, "-c", container],
@@ -161,4 +160,29 @@ export async function checkBoundaries(
   const wrong = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
   if (wrong.length > 0) throw new Error(`Boundaries:\n${wrong.join("\n")}`);
   return results.length;
+}
+
+/** Every connection is encrypted, and a server with another name is refused. */
+export async function checkDatabase(cluster: Cluster) {
+  const open = `SELECT DISTINCT a.usename, s.ssl FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid)
+    WHERE a.client_addr <> '127.0.0.1' ORDER BY 1;`;
+  equal(
+    await psql(cluster, open),
+    "hydra|t\niam_runtime|t\niam_worker|t\n",
+    "database connections",
+  );
+  const inPod = (name: string) => ["exec", "-n", "sso", `deployment/gatelodge-${name}`, "-c", name];
+  const issuer = await tryKubectl(cluster, [
+    ...[...inPod("hydra"), "--", "sh", "-c"],
+    `DSN=$(echo "$DSN" | sed s/postgres.database/impostor.database/) timeout 10 hydra migrate sql status --read-from-env`,
+  ]);
+  check(issuer.code !== 0, "the issuer accepted a database with another name");
+  check(/certificate is valid for/.test(issuer.stdout + issuer.stderr), issuer.stderr);
+  const script = `import { connectDatabase } from "/app/apps/iam/src/database.ts";
+    const { database } = await Bun.file(process.env.SSO_CONFIG).json();
+    const sql = await connectDatabase({ ...database, host: "impostor.database.svc" }, 1);
+    console.log(await sql\`SELECT 1\`.then(() => "accepted", (error) => error.code));
+    process.exit(0);`;
+  const service = await kubectl(cluster, [...inPod("iam"), "--", "bun", "-e", script]);
+  equal(service.trim(), "ERR_TLS_CERT_ALTNAME_INVALID", "the login service and a wrong database");
 }

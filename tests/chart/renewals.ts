@@ -425,19 +425,19 @@ async function changeDatabaseCa(cluster: Cluster, psql: (input: string) => Promi
   equal((await restarts(cluster))["hydra/hydra"], issuer, "restarts of the issuer");
 }
 
-export async function renewals(cluster: Cluster, psql: (input: string) => Promise<string>) {
+async function readPolicyVersion(cluster: Cluster) {
+  const path = "jsonpath={.data.iam\\.json}";
+  const config = ["get", "configmap", ...NS, "gatelodge-config", "-o", path];
+  ({ policyVersion } = JSON.parse(await kubectl(cluster, config)) as { policyVersion: string });
+}
+export async function renewServices(cluster: Cluster) {
+  await readPolicyVersion(cluster);
+  await renewEach(cluster);
+}
+export async function renewCas(cluster: Cluster, psql: (input: string) => Promise<string>) {
   const folder = join(cluster.work, "renewals");
   await mkdir(folder);
-  const config = [
-    "get",
-    "configmap",
-    ...NS,
-    "gatelodge-config",
-    "-o",
-    "jsonpath={.data.iam\\.json}",
-  ];
-  ({ policyVersion } = JSON.parse(await kubectl(cluster, config)) as { policyVersion: string });
-  await renewEach(cluster);
+  await readPolicyVersion(cluster);
   await renewCaWithSameKey(cluster);
   await breakBrowserCertificate(cluster, await authority(folder));
   await replaceCa(cluster);
@@ -449,7 +449,9 @@ export async function killWatcher(cluster: Cluster) {
   const before = await restarts(cluster);
   // A shell whose parent is nginx. The one that looks for it has none here.
   const find = `cat /proc/[0-9]*/status | awk '/^Name:/{n=$2} /^Pid:/{p=$2} /^PPid:/{if (n == "sh" && $2 == 1) print p}'`;
-  const kill = `kill -9 $(${find})`;
+  // As if it had died minutes ago, so that nobody has to wait for that. Only the cluster's own check
+  // notices it, and starts the container again.
+  const kill = `kill -9 $(${find}) && touch -d '3 minutes ago' /etc/tls/.alive`;
   const seen = await whileAsking(
     cluster,
     "the watcher of the edge died, and it started again",

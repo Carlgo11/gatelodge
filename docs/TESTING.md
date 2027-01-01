@@ -17,10 +17,10 @@ Start with a test that fails for the right reason, then make it pass. Test the d
 | `bun run test:sso` | Sign-in to two demo applications and the portal in a browser, with every real service | Yes |
 | `bun run test:keys` | Rotates the issuer's signing keys under open sessions, and recovers an owner with the issuer stopped. Takes about four minutes | Yes |
 | `bun run test:restore` | Restores both databases from a backup under a running installation, and makes the result safe to open | Yes |
-| `bun run test:render` | The rendered Helm chart and its nginx, without a cluster. Part of `test:chart` | Yes |
-| `bun run test:chart` | Renders the Helm chart, then installs, uses, upgrades and removes it in a disposable cluster | Yes |
+| `bun run test:render` | The rendered Helm chart and its nginx, without a cluster | Yes |
+| `bun run test:chart` | Installs, uses, upgrades and removes the Helm chart in disposable clusters, one for each part and two at a time. `bun run test:chart restore` runs one part: `upgrade`, `restore`, `renew` for the certificates of single services, or `ca` | Yes |
 | `bun run test:evaluate` | Starts the [evaluation site](getting-started/evaluate.md) from its one file in an empty folder, follows the guide in a browser, restarts and removes it | Yes |
-| `bun run test:ssoctl` | Builds `ssoctl`, starts it in a hostile folder, and uses it with the real Helm and kubectl in two disposable clusters. One of them does not enforce network policies. Downloads Bun's official program once | Yes |
+| `bun run test:ssoctl` | Builds `ssoctl`, starts it in a hostile folder, and uses it with the real Helm and kubectl in three disposable clusters. One of them does not enforce network policies. Downloads Bun's official program once. The parts are `everyday` and `others` | Yes |
 | `bun run verify` | All of the above and `bun audit`. Prints the versions used. `--stacks=2` limits how many use Docker at once | Yes |
 
 - `bun run test:db tests/db/groups.test.ts` runs one file.

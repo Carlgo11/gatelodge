@@ -23,6 +23,8 @@ export interface Cluster {
   name: string;
   /** Private files of this run. */
   work: string;
+  /** Its installation, which goes on while a suite prepares other things. Nothing has certificates before. */
+  certManager: Promise<void>;
 }
 /** Runs a command and fails with its output. */
 export async function must(command: string[], input?: string): Promise<string> {
@@ -72,14 +74,14 @@ export async function load(cluster: Cluster, images: { from: string; as: string 
   );
   const copy = `docker save ${temporary.join(" ")} | docker exec -i ${cluster.name} ctr -n k8s.io images import -`;
   await must(["bash", "-o", "pipefail", "-c", copy]);
-  for (const [i, { as }] of images.entries()) {
+  const tagging = images.map(({ as }, i) => {
     // Kubernetes looks for the name without the tag when there is a digest.
     const [, name, tag, digest] = /^(.+?)(:[^:@/]+)?(@sha256:.+)?$/.exec(as) ?? [];
     const full = name?.split("/")[0]?.includes(".") ? name : `docker.io/${name}`;
     const target = `${full}${digest ?? tag}`;
-    const tagging = ["ctr", "-n", "k8s.io", "images", "tag", `docker.io/${temporary[i]}`, target];
-    await must(inside(cluster, ...tagging));
-  }
+    return `ctr -n k8s.io images tag docker.io/${temporary[i]} ${target}`;
+  });
+  await must(inside(cluster, "sh", "-ec", tagging.join("\n")));
 }
 /** The digest under which the cluster knows an image that was only built here. */
 export async function build(cluster: Cluster, version: string) {
@@ -107,7 +109,8 @@ export async function withCluster<T>(
 ): Promise<T> {
   const name = `sso-chart-${crypto.randomUUID().slice(0, 8)}`;
   const base = join(ROOT, "deploy/dev/.generated");
-  const cluster = { name, work: join(base, name) };
+  const installing = Promise.withResolvers<void>();
+  const cluster = { name, work: join(base, name), certManager: installing.promise };
   await mkdir(join(cluster.work, "exchange"), { recursive: true, mode: 0o700 });
   await chmod(join(cluster.work, "exchange"), 0o777);
   try {
@@ -132,19 +135,23 @@ export async function withCluster<T>(
     await until("the node", async () => (await tryKubectl(cluster, node)).stdout === "True");
     const kubeconfig = await must(inside(cluster, "cat", "/etc/rancher/k3s/k3s.yaml"));
     await Bun.write(join(cluster.work, "kubeconfig"), kubeconfig, { mode: 0o600 });
-    const platform = PLATFORM.map((image) => ({ from: image, as: image.replace(/@.*/, "") }));
-    await load(cluster, platform);
-    await pulled;
-    // Helm names the file after the digest.
-    const archive = `/work/${CERT_MANAGER.replace(/:v[^@]+/, "").replace("sha256:", "sha256-")}.tgz`;
-    const installed = await helmIn(
-      cluster,
-      ...["install", "cert-manager", archive, "--wait"],
-      ...["-n", "cert-manager", "--create-namespace", "--set", "crds.enabled=true"],
-      ...["--set", "startupapicheck.enabled=false"],
-    );
-    if (installed.code !== 0) throw new Error(`cert-manager: ${installed.stderr}`);
-    return await use(cluster);
+    const install = async () => {
+      const platform = PLATFORM.map((image) => ({ from: image, as: image.replace(/@.*/, "") }));
+      await load(cluster, platform);
+      await pulled;
+      // Helm names the file after the digest.
+      const archive = `/work/${CERT_MANAGER.replace(/:v[^@]+/, "").replace("sha256:", "sha256-")}.tgz`;
+      const installed = await helmIn(
+        cluster,
+        ...["install", "cert-manager", archive, "--wait"],
+        ...["-n", "cert-manager", "--create-namespace", "--set", "crds.enabled=true"],
+        ...["--set", "startupapicheck.enabled=false"],
+      );
+      if (installed.code !== 0) throw new Error(`cert-manager: ${installed.stderr}`);
+    };
+    installing.resolve(install());
+    const [result] = await Promise.all([use(cluster), cluster.certManager]);
+    return result;
   } finally {
     startCleaning();
     await run(["docker", "rm", "-fv", name, `${name}-browser`]);
