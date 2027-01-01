@@ -89,7 +89,7 @@ export async function restore(cluster: Cluster, gone: string, ...image: string[]
   const migrations = "SELECT count(*) FROM public.iam_migrations WHERE name >= '0021';";
   equal((await psql(cluster, migrations, "iam")).trim(), "0", "later migrations in the backup");
   await helm(migrate);
-  equal((await psql(cluster, migrations, "iam")).trim(), "4", "migrations after the restore");
+  equal((await psql(cluster, migrations, "iam")).trim(), "5", "migrations after the restore");
   await withOperator(cluster, async (operator) => {
     const { screen, code } = await operator("distrust-restored", ["id.example.test"]);
     check(code === 0 && /recovery: 1\b/.test(screen), screen);
