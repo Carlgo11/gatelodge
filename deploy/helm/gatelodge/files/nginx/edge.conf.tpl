@@ -10,6 +10,12 @@ set_real_ip_from {{ . }};
 real_ip_header {{ ternary "proxy_protocol" "X-Forwarded-For" $proxied }};
 real_ip_recursive on;
 {{- end }}
+{{- $hydra := include "sso.host" (list . "hydra") }}
+# The same address twice, so that a connection that fails is tried once more. A node can send new ones
+# to the address of a replaced pod for two minutes. nginx does not repeat a POST that it has sent.
+upstream login { server {{ include "sso.host" (list . "iam") }}:8446 max_fails=0; server {{ include "sso.host" (list . "iam") }}:8446 max_fails=0; }
+upstream issuer { server {{ $hydra }}:8444 max_fails=0; server {{ $hydra }}:8444 max_fails=0; }
+proxy_next_upstream error;
 server {
   {{ $listen }} default_server;
   ssl_reject_handshake on;
@@ -37,11 +43,10 @@ server {
   proxy_set_header X-Forwarded-Host $host;
   proxy_set_header X-Forwarded-Proto https;
   proxy_set_header X-Forwarded-For $remote_addr;
-  {{- $hydra := include "sso.host" (list . "hydra") }}
   # Hydra gets the path that was matched, however the visitor wrote it.
-  location = /oauth2/auth { proxy_pass https://{{ $hydra }}:8444/oauth2/auth; }
-  location = /oauth2/token { proxy_pass https://{{ $hydra }}:8444/oauth2/token; }
-  location = /.well-known/jwks.json { proxy_pass https://{{ $hydra }}:8444/.well-known/jwks.json; }
+  location = /oauth2/auth { proxy_pass https://issuer/oauth2/auth; }
+  location = /oauth2/token { proxy_pass https://issuer/oauth2/token; }
+  location = /.well-known/jwks.json { proxy_pass https://issuer/.well-known/jwks.json; }
   {{- .Files.Get "files/nginx/discovery.conf" | nindent 2 }}
   location / { return 404; }
 }
@@ -63,7 +68,7 @@ server {
   proxy_ssl_protocols TLSv1.3;
   location = /health { return 404; }
   location / {
-    proxy_pass https://{{ include "sso.host" (list . "iam") }}:8446;
+    proxy_pass https://login;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Host "";
     proxy_set_header X-Forwarded-For $remote_addr;

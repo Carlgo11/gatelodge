@@ -158,7 +158,7 @@ A Secret that is damaged now can go unnoticed until the next restart. `ssoctl pr
 
 - **The one in the Secret has expired**: renew it and replace the Secret. The edge loads it within two minutes. If the edge does not run, its log says what is wrong with the files.
 - **Browsers get an older one than in the Secret**: the edge refused the new one. [Its log says why](certificates.md#what-the-logs-say).
-- **Browsers get 502**: the edge does not reach the login service, or a private certificate has ended. Look at the pods, and [restart everything](certificates.md#restart-by-hand).
+- **Browsers get 502**: for some seconds this is normal when the login service is replaced. Otherwise the edge does not reach the login service, or a private certificate has ended. Look at the pods, and [restart everything](certificates.md#restart-by-hand).
 - **Browsers get 500, or no answer when many are connected**: nginx has no connection or file left. It does not log such errors, because it would quote the request with codes in it. Look for a status of 500 or more in the log of the edge, and run `ssoctl diagnose`. A wrong configuration or certificate still stops nginx with a sentence in its log.
 - **`421`, or no connection for one name**: that name is not one of the three in `hosts`. In the log of the login service, one for `/` every 30 seconds is only the health check.
 

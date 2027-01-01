@@ -10,7 +10,7 @@ const lanes = [
   ["test:ssoctl others"],
   ["test:chart upgrade"],
   ["test:chart restore"],
-  ["test:chart renew", "test:render"],
+  ["test:chart renew", "test:render", "test:chart replace"],
   ["test:chart ca"],
   ["check"],
   ["test:unit"],

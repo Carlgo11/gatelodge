@@ -60,6 +60,7 @@ jobs:
           - test:chart upgrade
           - test:chart restore
           - test:chart renew
+          - test:chart replace
           - test:chart ca
           - test:ssoctl everyday
           - test:ssoctl others

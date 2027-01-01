@@ -15,6 +15,7 @@ import {
   upgradeToOwn,
 } from "./policies.ts";
 import { FAST_SECRETS, killWatcher, renewCas, renewServices } from "./renewals.ts";
+import { replaceLogin } from "./replace.ts";
 import { backUp, replaceCertificates, replaceSigningKeys, restore } from "./restore.ts";
 import {
   forgetSecret,
@@ -185,17 +186,24 @@ async function changeCas(cluster: Cluster) {
   await checkLogs(cluster, { "a code": code });
 }
 
+/** U3-1: requests while and after the login service is replaced. */
+async function replace(cluster: Cluster) {
+  await begin(cluster);
+  await replaceLogin(cluster);
+}
+
 const inFast = (use: (cluster: Cluster) => Promise<void>) => () => withCluster(use, FAST_SECRETS);
 const PARTS: Record<string, () => Promise<void>> = {
   upgrade: inFast(upgrade),
   restore: inFast(lose),
   renew: inFast(renew),
   ca: inFast(changeCas),
+  replace: inFast(replace),
 };
 /** Those of one list take turns. */
 const TOGETHER = [
   ["upgrade", "renew"],
-  ["restore", "ca"],
+  ["restore", "ca", "replace"],
 ];
 
 async function start(part: string) {
