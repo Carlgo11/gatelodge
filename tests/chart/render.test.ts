@@ -761,6 +761,8 @@ test("U1-1 the schema for one application's file knows the same entry, and more 
   const project = { kind: "project", key: "a", label: "A" };
   const actions = { project: ["read"] };
   const claims = { name: "name", email: "email", groups: "roles" };
+  const role = { kind: "role", key: "editor", label: "Editor" };
+  const roles = { resources: [role], actions: { role: ["hold"] } };
   const own = one.properties.applications.additionalProperties.allOf[2].properties.claims;
   expect(own.propertyNames.not.enum).toEqual(REFUSED_NAMES);
   const cases: [boolean, object][] = [
@@ -777,11 +779,11 @@ test("U1-1 the schema for one application's file knows the same entry, and more 
     [false, { applications: { admin: oneApplication("admin") } }],
     [false, { applications: { wiki: oneApplication("wiki", { typo: 1 }) } }],
     [false, { applications: { wiki: oneApplication("wiki", { name: "x".repeat(201) }) } }],
-    [true, { applications: { wiki: oneApplication("wiki", { claims }) } }],
+    [true, { applications: { wiki: oneApplication("wiki", { ...roles, claims }) } }],
     ...[{ sub: "roles" }, { Groups: "roles" }, { name: "email" }, { groups: "name" }].map(
       (wrong): [boolean, object] => [
         false,
-        { applications: { wiki: oneApplication("wiki", { claims: wrong }) } },
+        { applications: { wiki: oneApplication("wiki", { ...roles, claims: wrong }) } },
       ],
     ),
     [false, { applications: { wiki: oneApplication("wiki", { actions: { Project: ["read"] } }) } }],

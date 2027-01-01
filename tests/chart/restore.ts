@@ -1,4 +1,5 @@
 // R01 and R02: a lost database, and every key and certificate replaced, with the guide's commands.
+import { readdir } from "node:fs/promises";
 import { undoSince } from "../db/undo.ts";
 import { codeFrom } from "../e2e/terminal.ts";
 import { type Cluster, kubectl, until } from "./cluster.ts";
@@ -88,7 +89,11 @@ export async function restore(cluster: Cluster, gone: string, ...image: string[]
   const migrations = "SELECT count(*) FROM public.iam_migrations WHERE name >= '0021';";
   equal((await psql(cluster, migrations, "iam")).trim(), "0", "later migrations in the backup");
   await helm(migrate);
-  equal((await psql(cluster, migrations, "iam")).trim(), "5", "migrations after the restore");
+  const files = await readdir(new URL("../../migrations/iam", import.meta.url));
+  const later = files.filter((name) => name.endsWith(".sql") && name >= "0021").length;
+  check(later >= 5, "the migrations were not found");
+  const applied = (await psql(cluster, migrations, "iam")).trim();
+  equal(applied, String(later), "migrations after the restore");
   await withOperator(cluster, async (operator) => {
     const { screen, code } = await operator("distrust-restored", ["id.example.test"]);
     check(code === 0 && /recovery: 1\b/.test(screen), screen);
