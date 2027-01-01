@@ -8,6 +8,9 @@ name=${SSO_LOCAL_NAME:-local}
 # A dash could name a folder of another site, such as local-backup.
 [[ $name =~ ^[a-z0-9]+$ ]] || { echo "SSO_LOCAL_NAME: use only a-z and 0-9." >&2; exit 1; }
 export SSO_LOCAL_PORT=${SSO_LOCAL_PORT:-443}
+# compose.names.yml reads both.
+export SSO_LOCAL_DOMAIN=gatelodge.local SSO_LOCAL_LOGIN=sso.gatelodge.local
+domain=$SSO_LOCAL_DOMAIN
 export SSO_GENERATED="$here/.generated/$name"
 SSO_POLICIES=$(cd "${SSO_POLICIES:-$here/../../policies}" && pwd)
 export SSO_POLICIES
@@ -19,72 +22,23 @@ ca="$SSO_GENERATED/public/ca.pem"
 die() { echo "$*" >&2; exit 1; }
 compose() {
   docker compose -p "sso-$name" -f "$here/compose.yml" -f "$here/compose.demo.yml" \
-    -f "$here/compose.local.yml" "$@"
+    -f "$here/compose.local.yml" -f "$here/compose.names.yml" "$@"
 }
-# Brings a site from before passwords up to date. Its people and passkeys stay.
-turn_on_passwords() {
-  local key="$SSO_GENERATED/secrets/password-key"
-  [ ! -f "$key" ] || return 0
-  bun -e '
-    const [iam, catalog] = Bun.argv.slice(1);
-    const config = await Bun.file(iam).json();
-    config.passwords = { keyFile: "/run/sso/password-key" };
-    await Bun.write(iam, JSON.stringify(config, null, 2));
-    const applications = await Bun.file(catalog).json();
-    applications.find((a) => a.clientId === "demo").policy.methods = ["passkey", "password"];
-    await Bun.write(catalog, JSON.stringify(applications, null, 2));
-  ' "$SSO_GENERATED/iam.json" "$SSO_GENERATED/applications.json"
-  # Last, because its presence means that all of this is done.
-  openssl rand -base64 32 >"$key.new"
-  chmod a+r "$key.new"
-  mv "$key.new" "$key"
+# Passkeys belong to the name they were made for, so a site cannot change its names.
+require_own_names() {
+  grep -q "\"rpId\": \"$SSO_LOCAL_LOGIN\"" "$SSO_GENERATED/iam.json" ||
+    die "This site has other names than $SSO_LOCAL_LOGIN. Run: $0 down, then $0 up. That deletes its people."
 }
-# Brings a site from before the portal up to date. Its people and passkeys stay.
-turn_on_portal() {
-  local secret="$SSO_GENERATED/clients/admin"
-  [ ! -f "$secret" ] || return 0
-  bun -e '
-    const [iam, catalog] = Bun.argv.slice(1);
-    const config = await Bun.file(iam).json();
-    config.portal = {
-      clientSecretFile: "/run/sso/portal-secret",
-      issuerOrigin: "https://hydra-admin.internal:8444",
-    };
-    await Bun.write(iam, JSON.stringify(config, null, 2));
-    const applications = await Bun.file(catalog).json();
-    if (!applications.some((a) => a.clientId === "admin"))
-      applications.unshift({
-        clientId: "admin",
-        name: "Administration",
-        policy: { absoluteMinutes: 480, idleMinutes: 30 },
-        resources: [],
-        actions: {},
-      });
-    await Bun.write(catalog, JSON.stringify(applications, null, 2));
-  ' "$SSO_GENERATED/iam.json" "$SSO_GENERATED/applications.json"
-  # Last, because its presence means that all of this is done.
-  printf %s "$(openssl rand -hex 32)" >"$secret.new"
-  chmod a+r "$secret.new"
-  mv "$secret.new" "$secret"
-}
-# Lets the applications of an earlier site ask for a passkey. They read this only when they start.
-turn_on_operations() {
-  ! grep -q '"confirm"' "$SSO_GENERATED/other.json" || return 0
-  bun -e '
-    const [iam, ...applications] = Bun.argv.slice(1);
-    const config = await Bun.file(iam).json();
-    for (const client of config.clients) {
-      client.confirmed ??= new URL("/confirmed", client.callbacks[0]).href;
-      client.launch ??= new URL("/auth/login", client.callbacks[0]).href;
-    }
-    await Bun.write(iam, JSON.stringify(config, null, 2));
-    // The last of these means that all of this is done.
-    for (const path of applications) {
-      const application = await Bun.file(path).json();
-      application.confirm = "https://id.example.test/confirm";
-      await Bun.write(path, JSON.stringify(application, null, 2));
-    }
-  ' "$SSO_GENERATED/iam.json" "$SSO_GENERATED/demo.json" "$SSO_GENERATED/other.json"
+# The edge of the tests, with the names of this site. Written into the files that are there, because a
+# container keeps the file it was started with.
+name_edge() {
+  local file
+  mkdir -p "$SSO_GENERATED/nginx"
+  for file in edge edge-iam edge-demo; do
+    sed "s/\bid\.example\.test/$SSO_LOCAL_LOGIN/g; s/example\.test/$domain/g" "$here/nginx/$file.conf" \
+      >"$SSO_GENERATED/nginx/$file.conf"
+  done
+  chmod -R a+rX "$SSO_GENERATED/nginx"
 }
 # Expects the policies that are in the folder now, also after a change to them. The same check as in
 # front of Cerbos comes first, so files that would be refused leave the site as it is.
@@ -135,10 +89,9 @@ browser_running() {
 }
 # Brings the files of the site up to date.
 prepare() {
+  require_own_names
   back_up
-  turn_on_passwords
-  turn_on_portal
-  turn_on_operations
+  name_edge
   follow_policies
 }
 # The checker runs here, in front of Cerbos. If it refuses, a Cerbos that is running stays as it is.
@@ -161,7 +114,7 @@ up() {
     # A database that is still running would keep the old passwords.
     remove_stack
     rm -rf "$SSO_GENERATED"
-    "$here/generate.sh" "$SSO_GENERATED"
+    "$here/generate.sh" "$SSO_GENERATED" "" "$domain" "${SSO_LOCAL_LOGIN%%.*}"
   fi
   openssl x509 -checkend 3600 -noout -in "$ca" >/dev/null ||
     die "The certificates expire within the hour. Run: $0 renew"
@@ -182,7 +135,7 @@ renew() {
   local fresh="$SSO_GENERATED/renewal" file
   rm -rf "$fresh"
   mkdir "$fresh"
-  "$here/certificates.sh" "$fresh" 30
+  "$here/certificates.sh" "$fresh" 30 "$domain" "${SSO_LOCAL_LOGIN%%.*}"
   # Written into the files that are there, because a container keeps the file it was started with.
   for file in "$fresh"/{public,service}/*; do
     cat "$file" >"$SSO_GENERATED/${file#"$fresh"/}"
@@ -208,17 +161,17 @@ open_browser() {
     cp "$ca" "$browser/ca.pem"
   fi
   # Arguments replace the pages to open.
-  [ $# -gt 0 ] || set -- https://admin.example.test https://id.example.test/enroll \
-    https://demo.example.test https://other.example.test
+  [ $# -gt 0 ] || set -- "https://admin.$domain" "https://$SSO_LOCAL_LOGIN/enroll" \
+    "https://demo.$domain" "https://other.$domain"
   # X11 looks for its cookie in the real home. The basic store leaves the desktop keyring alone.
   export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
   HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
     XDG_DATA_HOME="$home/.local/share" exec chromium --user-data-dir="$browser/profile" \
     --no-first-run --no-default-browser-check --password-store=basic \
-    --host-resolver-rules="MAP *.example.test 127.0.0.1:$SSO_LOCAL_PORT" "$@"
+    --host-resolver-rules="MAP *.$domain 127.0.0.1:$SSO_LOCAL_PORT" "$@"
 }
 
-# The certificate store Chrome reads for this user. The CA is valid for example.test names only.
+# The certificate store Chrome reads for this user. The CA is valid for names of this site only.
 user_db="sql:$HOME/.pki/nssdb"
 nickname="sso-$name disposable CA"
 untrust() {
@@ -232,7 +185,8 @@ trust() {
   [ -d "$HOME/.pki/nssdb" ] || die "Start Chrome once first, so that its certificate store exists."
   untrust
   certutil -A -d "$user_db" -n "$nickname" -t C,, -i "$ca"
-  echo "Chrome trusts the local CA until $0 down. /etc/hosts must name the sites too."
+  echo "Chrome trusts the local CA until $0 down. /etc/hosts must name the sites too:"
+  echo "127.0.0.1 $SSO_LOCAL_LOGIN issuer.$domain admin.$domain demo.$domain other.$domain"
 }
 
 down() {

@@ -38,7 +38,7 @@ services:
       - source: files
         target: /repo/files
     environment:
-      ISSUED_WITH: c4c96a69f84368ed
+      ISSUED_WITH: 87d1b8d63bb202f7
       DAYS: "30"
     volumes:
       - postgres-files:/volumes/postgres-files:nocopy
@@ -737,10 +737,13 @@ configs:
     content: |
       #!/usr/bin/env bash
       # Creates disposable secrets and certificates in the directory given as $$1. Never reuse them. The
-      # certificates are valid for $$2 days, or as long as certificates.sh makes them.
+      # certificates are valid for $$2 days, or as long as certificates.sh makes them. The site is below the
+      # domain $$3, and people sign in at the name $$4 there.
       set -euo pipefail
       here=$$(cd "$$(dirname "$${BASH_SOURCE[0]}")" && pwd)
-      out=$${1:?usage: generate.sh <empty output directory> [days]}
+      out=$${1:?usage: generate.sh <empty output directory> [days] [domain] [sign-in name]}
+      domain=$${3:-sso.localhost}
+      login=$${4:-id}
       umask 077
       mkdir -p "$$out"
       chmod 700 "$$out"
@@ -750,7 +753,7 @@ configs:
       touch unfinished
       mkdir secrets clients
 
-      "$$here/certificates.sh" "$$PWD" $${2:+"$$2"}
+      "$$here/certificates.sh" "$$PWD" "$${2:-}" "$$domain" "$$login"
 
       for name in postgres iam-migrate iam-runtime iam-operator iam-worker hydra demo-client; do
         printf %s "$$(openssl rand -hex 32)" >"secrets/$$name"
@@ -776,11 +779,11 @@ configs:
           allow_termination_from: [127.0.0.1/32]
       urls:
         self:
-          issuer: https://issuer.sso.localhost
-        login: https://id.sso.localhost/login
-        consent: https://id.sso.localhost/consent
-        logout: https://id.sso.localhost/logout
-        error: https://id.sso.localhost/error
+          issuer: https://issuer.$$domain
+        login: https://$$login.$$domain/login
+        consent: https://$$login.$$domain/consent
+        logout: https://$$login.$$domain/logout
+        error: https://$$login.$$domain/error
       secrets:
         system: [$$(openssl rand -hex 32)]
         cookie: [$$(openssl rand -hex 32)]
@@ -805,10 +808,10 @@ configs:
       policies=$$(sed -n "s/^  version: //p" "$$here/../../policies/application.yaml")
       cat >iam.json <<JSON
       {
-        "issuer": "https://issuer.sso.localhost",
-        "loginOrigin": "https://id.sso.localhost",
-        "adminOrigin": "https://admin.sso.localhost",
-        "rpId": "id.sso.localhost",
+        "issuer": "https://issuer.$$domain",
+        "loginOrigin": "https://$$login.$$domain",
+        "adminOrigin": "https://admin.$$domain",
+        "rpId": "$$login.$$domain",
         "trustedProxies": ["127.0.0.1"],
         "trustRoots": ["/run/sso/service-ca.pem"],
         "policyVersion": "$$policies",
@@ -841,16 +844,16 @@ configs:
           {
             "clientId": "demo",
             "serviceIdentity": "demo",
-            "callbacks": ["https://demo.sso.localhost/auth/callback"],
-            "confirmed": "https://demo.sso.localhost/confirmed",
-            "launch": "https://demo.sso.localhost/auth/login"
+            "callbacks": ["https://demo.$$domain/auth/callback"],
+            "confirmed": "https://demo.$$domain/confirmed",
+            "launch": "https://demo.$$domain/auth/login"
           },
           {
             "clientId": "other",
             "serviceIdentity": "other",
-            "callbacks": ["https://other.sso.localhost/auth/callback"],
-            "confirmed": "https://other.sso.localhost/confirmed",
-            "launch": "https://other.sso.localhost/auth/login"
+            "callbacks": ["https://other.$$domain/auth/callback"],
+            "confirmed": "https://other.$$domain/confirmed",
+            "launch": "https://other.$$domain/auth/login"
           }
         ]
       }
@@ -891,12 +894,12 @@ configs:
         cat >"$$1.json" <<JSON
       {
         "name": "$$2",
-        "origin": "https://$$1.sso.localhost",
-        "issuer": "https://issuer.sso.localhost",
+        "origin": "https://$$1.$$domain",
+        "issuer": "https://issuer.$$domain",
         "clientId": "$$1",
         "clientSecretFile": "/run/demo/client-secret",
         "projects": $$3,
-        "confirm": "https://id.sso.localhost/confirm",
+        "confirm": "https://$$login.$$domain/confirm",
         "iam": {
           "origin": "https://iam.internal:8447",
           "caFile": "/run/demo/service-ca.pem",
@@ -915,10 +918,13 @@ configs:
     content: |
       #!/usr/bin/env bash
       # Creates two disposable CAs and every certificate in public/ and service/ of the directory $$1, valid
-      # for $$2 days. The keys of the CAs are deleted, so a renewal replaces everything.
+      # for $$2 days. Browsers use names below the domain $$3, and sign in at the name $$4 there. The keys of the
+      # CAs are deleted, so a renewal replaces everything.
       set -euo pipefail
-      cd "$${1:?usage: certificates.sh <directory> [days]}"
+      cd "$${1:?usage: certificates.sh <directory> [days] [domain] [sign-in name]}"
       days=$${2:-7}
+      domain=$${3:-sso.localhost}
+      login=$${4:-id}
       umask 077
       mkdir public service ca-keys
 
@@ -937,9 +943,9 @@ configs:
 
       # Browsers trust the public CA. Workloads authenticate each other with the service CA.
       # A browser that trusts the public one accepts it for these names and no others.
-      ca public "Gatelodge evaluation CA" -addext "nameConstraints=critical,permitted;DNS:sso.localhost,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
+      ca public "Gatelodge evaluation CA" -addext "nameConstraints=critical,permitted;DNS:$$domain,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
       ca service "Disposable service test CA"
-      leaf public edge serverAuth "DNS:issuer.sso.localhost,DNS:id.sso.localhost,DNS:admin.sso.localhost,DNS:demo.sso.localhost,DNS:other.sso.localhost"
+      leaf public edge serverAuth "DNS:issuer.$$domain,DNS:$$login.$$domain,DNS:admin.$$domain,DNS:demo.$$domain,DNS:other.$$domain"
       leaf service hydra-admin serverAuth DNS:hydra-admin.internal
       leaf service pdp serverAuth DNS:pdp.internal
       leaf service iam-server serverAuth DNS:iam.internal

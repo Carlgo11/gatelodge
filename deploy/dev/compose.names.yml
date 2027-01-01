@@ -1,0 +1,17 @@
+# The names of the local site. local.sh sets them and writes the files of the edge.
+services:
+  edge:
+    volumes:
+      - ${SSO_GENERATED:?}/nginx/edge.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SSO_GENERATED:?}/nginx/edge-iam.conf:/etc/nginx/conf.d/iam.conf:ro
+      - ${SSO_GENERATED:?}/nginx/edge-demo.conf:/etc/nginx/conf.d/demo.conf:ro
+    networks:
+      apps:
+        aliases:
+          - issuer.${SSO_LOCAL_DOMAIN:?}
+          - ${SSO_LOCAL_LOGIN:?}
+          - admin.${SSO_LOCAL_DOMAIN:?}
+          - demo.${SSO_LOCAL_DOMAIN:?}
+          - other.${SSO_LOCAL_DOMAIN:?}
+  local-access:
+    environment: { LOGIN_HOST: "${SSO_LOCAL_LOGIN:?}" }

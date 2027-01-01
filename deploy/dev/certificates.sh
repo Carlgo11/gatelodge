@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Creates two disposable CAs and every certificate in public/ and service/ of the directory $1, valid
-# for $2 days. The keys of the CAs are deleted, so a renewal replaces everything.
+# for $2 days. Browsers use names below the domain $3, and sign in at the name $4 there. The keys of the
+# CAs are deleted, so a renewal replaces everything.
 set -euo pipefail
-cd "${1:?usage: certificates.sh <directory> [days]}"
+cd "${1:?usage: certificates.sh <directory> [days] [domain] [sign-in name]}"
 days=${2:-7}
+domain=${3:-example.test}
+login=${4:-id}
 umask 077
 mkdir public service ca-keys
 
@@ -22,9 +25,9 @@ leaf() { # ca name usage san
 
 # Browsers trust the public CA. Workloads authenticate each other with the service CA.
 # A browser that trusts the public one accepts it for these names and no others.
-ca public "Disposable public test CA" -addext "nameConstraints=critical,permitted;DNS:example.test,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
+ca public "Disposable public test CA" -addext "nameConstraints=critical,permitted;DNS:$domain,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
 ca service "Disposable service test CA"
-leaf public edge serverAuth "DNS:issuer.example.test,DNS:id.example.test,DNS:admin.example.test,DNS:demo.example.test,DNS:other.example.test"
+leaf public edge serverAuth "DNS:issuer.$domain,DNS:$login.$domain,DNS:admin.$domain,DNS:demo.$domain,DNS:other.$domain"
 leaf service hydra-admin serverAuth DNS:hydra-admin.internal
 leaf service pdp serverAuth DNS:pdp.internal
 leaf service iam-server serverAuth DNS:iam.internal

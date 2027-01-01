@@ -155,7 +155,9 @@ if (import.meta.main) {
     if (action === "invite" || action === "reset") {
       const run = action === "invite" ? inviteLocally : resetLocally;
       const { secret, expiresAt } = await run(context, email, detail);
-      console.log(`Open https://id.example.test/enroll and enter this code:\n\n  ${secret}\n`);
+      console.log(
+        `Open https://${process.env.LOGIN_HOST}/enroll and enter this code:\n\n  ${secret}\n`,
+      );
       console.log(`It works once and expires at ${expiresAt.toISOString()}.`);
       console.log(`They have no access yet. Give it with: local.sh grant ${email}`);
     } else {

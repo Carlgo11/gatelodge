@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Creates disposable secrets and certificates in the directory given as $1. Never reuse them. The
-# certificates are valid for $2 days, or as long as certificates.sh makes them.
+# certificates are valid for $2 days, or as long as certificates.sh makes them. The site is below the
+# domain $3, and people sign in at the name $4 there.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-out=${1:?usage: generate.sh <empty output directory> [days]}
+out=${1:?usage: generate.sh <empty output directory> [days] [domain] [sign-in name]}
+domain=${3:-example.test}
+login=${4:-id}
 umask 077
 mkdir -p "$out"
 chmod 700 "$out"
@@ -13,7 +16,7 @@ cd "$out"
 touch unfinished
 mkdir secrets clients
 
-"$here/certificates.sh" "$PWD" ${2:+"$2"}
+"$here/certificates.sh" "$PWD" "${2:-}" "$domain" "$login"
 
 for name in postgres iam-migrate iam-runtime iam-operator iam-worker hydra demo-client; do
   printf %s "$(openssl rand -hex 32)" >"secrets/$name"
@@ -39,11 +42,11 @@ serve:
     allow_termination_from: [127.0.0.1/32]
 urls:
   self:
-    issuer: https://issuer.example.test
-  login: https://id.example.test/login
-  consent: https://id.example.test/consent
-  logout: https://id.example.test/logout
-  error: https://id.example.test/error
+    issuer: https://issuer.$domain
+  login: https://$login.$domain/login
+  consent: https://$login.$domain/consent
+  logout: https://$login.$domain/logout
+  error: https://$login.$domain/error
 secrets:
   system: [$(openssl rand -hex 32)]
   cookie: [$(openssl rand -hex 32)]
@@ -68,10 +71,10 @@ YAML
 policies=$(sed -n "s/^  version: //p" "$here/../../policies/application.yaml")
 cat >iam.json <<JSON
 {
-  "issuer": "https://issuer.example.test",
-  "loginOrigin": "https://id.example.test",
-  "adminOrigin": "https://admin.example.test",
-  "rpId": "id.example.test",
+  "issuer": "https://issuer.$domain",
+  "loginOrigin": "https://$login.$domain",
+  "adminOrigin": "https://admin.$domain",
+  "rpId": "$login.$domain",
   "trustedProxies": ["127.0.0.1"],
   "trustRoots": ["/run/sso/service-ca.pem"],
   "policyVersion": "$policies",
@@ -104,16 +107,16 @@ cat >iam.json <<JSON
     {
       "clientId": "demo",
       "serviceIdentity": "demo",
-      "callbacks": ["https://demo.example.test/auth/callback"],
-      "confirmed": "https://demo.example.test/confirmed",
-      "launch": "https://demo.example.test/auth/login"
+      "callbacks": ["https://demo.$domain/auth/callback"],
+      "confirmed": "https://demo.$domain/confirmed",
+      "launch": "https://demo.$domain/auth/login"
     },
     {
       "clientId": "other",
       "serviceIdentity": "other",
-      "callbacks": ["https://other.example.test/auth/callback"],
-      "confirmed": "https://other.example.test/confirmed",
-      "launch": "https://other.example.test/auth/login"
+      "callbacks": ["https://other.$domain/auth/callback"],
+      "confirmed": "https://other.$domain/confirmed",
+      "launch": "https://other.$domain/auth/login"
     }
   ]
 }
@@ -154,12 +157,12 @@ relying_party() { # client name projects
   cat >"$1.json" <<JSON
 {
   "name": "$2",
-  "origin": "https://$1.example.test",
-  "issuer": "https://issuer.example.test",
+  "origin": "https://$1.$domain",
+  "issuer": "https://issuer.$domain",
   "clientId": "$1",
   "clientSecretFile": "/run/demo/client-secret",
   "projects": $3,
-  "confirm": "https://id.example.test/confirm",
+  "confirm": "https://$login.$domain/confirm",
   "iam": {
     "origin": "https://iam.internal:8447",
     "caFile": "/run/demo/service-ca.pem",

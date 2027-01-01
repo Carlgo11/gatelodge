@@ -24,6 +24,8 @@ deploy/dev/local.sh browser  # opens a browser with a profile of its own
 deploy/dev/local.sh down     # removes the site and its data
 ```
 
+People sign in at `https://sso.gatelodge.local` and manage the site at `https://admin.gatelodge.local`. The browser above finds these names by itself. For Chrome, `local.sh trust` makes it trust the site and prints the line for `/etc/hosts`. Without that line, a `.local` name is looked up on your network.
+
 It publishes port 443 on this machine only and is for made-up data. `SSO_LOCAL_PORT` picks another port, and `SSO_LOCAL_NAME` makes a second site that shares nothing with the first. Give them with every command. For other commands, such as `recover-owner`, see [the operator](docs/operations/operator.md#with-docker-compose). `down` leaves copies of the database, if any were made, and says where.
 
 ## Make a change
