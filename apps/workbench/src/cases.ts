@@ -187,13 +187,29 @@ function variantsOf(condition: Condition, selectors: readonly Selector[]): Varia
     { words: `${name} missing`, change: { [id]: undefined } },
   ];
 }
-const conditionsIn = (nodes: readonly Node[]): Condition[] =>
+/** For a signal that an expression mentions: something to have and to leave out. */
+function mentioned(expression: string, selectors: readonly Selector[]): Condition[] {
+  return selectors.flatMap(({ id, kind, values = {} }) => {
+    const [source = "", fact] = id.split(".");
+    if (
+      !fact ||
+      ["signIn", "local"].includes(source) ||
+      !new RegExp(`\\b${source}\\b`).test(expression)
+    )
+      return [];
+    const [known = "something"] = Object.keys(values);
+    const value = { boolean: true, number: 1 }[kind as "number"] ?? known;
+    const operator = kind === "texts" ? "containsAny" : "is";
+    return [{ selector: id, operator, values: [value] }];
+  });
+}
+const conditionsIn = (nodes: readonly Node[], selectors: readonly Selector[]): Condition[] =>
   nodes.flatMap((node) =>
     node.type === "condition"
       ? [node.condition]
       : node.type === "source"
-        ? []
-        : conditionsIn(node.of),
+        ? mentioned(node.expression, selectors)
+        : conditionsIn(node.of, selectors),
   );
 
 /** Facts with which everything holds, for each way through the alternatives as far as it goes. */
@@ -205,7 +221,9 @@ function solutions(nodes: readonly Node[], selectors: readonly Selector[]): Fact
     if (!next) return void ways.push(found);
     if (next.type === "condition") walk(rest, [...found, next.condition]);
     else if (next.type === "all") walk([...next.of, ...rest], found);
-    else if (next.type === "any") for (const one of next.of) walk([one, ...rest], found);
+    else if (next.type === "source")
+      walk(rest, [...found, ...mentioned(next.expression, selectors)]);
+    else for (const one of next.of) walk([one, ...rest], found);
   };
   walk(nodes, []);
   const found = new Map<string, Facts>();
@@ -255,7 +273,7 @@ function solutions(nodes: readonly Node[], selectors: readonly Selector[]): Fact
       );
       if (good) facts = { ...facts, ...good.change };
     }
-    if (fits(nodes, facts, selectors)) found.set(JSON.stringify(facts), facts);
+    if (fits(nodes, facts, selectors) !== false) found.set(JSON.stringify(facts), facts);
   }
   return [...found.values()];
 }
@@ -314,12 +332,15 @@ export const isAbout = (
 
 export interface MadeCases {
   cases: Case[];
+  /** Nobody here can say what these should give. They still show what a missing signal does. */
+  unsure: Omit<Case, "expected">[];
   /** What no case was made for, and why. */
   left: string[];
 }
 export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases {
   const { selectors } = catalog;
   const cases: Case[] = [];
+  const unsure: MadeCases["unsure"] = [];
   const left: string[] = [];
   for (const block of blocks) {
     const { kind, actions } = block;
@@ -349,8 +370,9 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
         const expected = facts.granted ? fits(nodes, facts, selectors) : false;
         const question = questionFor(place, action, facts);
         const key = JSON.stringify(question);
-        if (expected === null || known.has(key)) return;
+        if (known.has(key)) return;
         known.add(key);
+        if (expected === null) return void unsure.push({ name: `${where}: ${words}`, question });
         cases.push({ name: `${where}: ${words}`, question, expected: expected ? "allow" : "deny" });
       };
       found.forEach((facts, at) =>
@@ -358,12 +380,12 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
       );
       add("without a grant", { ...good, granted: false });
       found.forEach((facts, at) => {
-        for (const condition of conditionsIn(nodes))
+        for (const condition of conditionsIn(nodes, selectors))
           for (const { words, change } of variantsOf(condition, selectors))
             add(at === 0 ? words : `way ${at + 1}, ${words}`, { ...facts, ...change });
       });
     }
   }
   if (cases.length > MAX_CASES) left.push(`${cases.length - MAX_CASES} more cases than can be run`);
-  return { cases: cases.slice(0, MAX_CASES), left };
+  return { cases: cases.slice(0, MAX_CASES), unsure: unsure.slice(0, MAX_CASES), left };
 }

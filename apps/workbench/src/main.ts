@@ -1,0 +1,119 @@
+// The policy workspace without a page, for a terminal and for CI. It reads files and runs Cerbos.
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { defused } from "../../iam/src/plain.ts";
+import { type Catalog, parseCatalog } from "../../iam/src/policy-catalog.ts";
+import { checkDraft, compareDrafts, WORDS, withCases } from "./check.ts";
+import type { File } from "./draft.ts";
+import { GENERATED, question } from "./files.ts";
+import { simulate } from "./simulate.ts";
+
+async function folder(path: string): Promise<File[]> {
+  const entries = await readdir(path, { withFileTypes: true });
+  return Promise.all(
+    entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".yaml"))
+      .map(async ({ name }) => ({ name, text: await Bun.file(join(path, name)).text() })),
+  );
+}
+async function catalogAt(path: string): Promise<Catalog> {
+  const text = await Bun.file(path).text();
+  try {
+    return parseCatalog(text);
+  } catch {
+    throw new Error(`${path} is no catalog. Write one with: policy-tool catalog APPLICATIONS`);
+  }
+}
+const OTHERS = "Other requests may be decided differently";
+
+const commands: {
+  usage: string;
+  run: (args: string[]) => Promise<{ lines: string[]; ok?: boolean }>;
+}[] = [
+  {
+    usage: "check FOLDER CATALOG",
+    run: async ([path = "", catalog = ""]) => {
+      const { problems, warnings, ran } = await checkDraft(
+        await folder(path),
+        await catalogAt(catalog),
+      );
+      return {
+        ok: problems.length === 0,
+        lines: [
+          ...warnings.map((one) => `Warning: ${one}`),
+          ...problems.map((one) => `Wrong: ${one}`),
+          `${ran.made} made cases and ${ran.own} of your own were run. ${OTHERS}`,
+        ],
+      };
+    },
+  },
+  {
+    usage: "cases FOLDER CATALOG",
+    run: async ([path = "", catalog = ""]) => {
+      const made = withCases(await folder(path), await catalogAt(catalog)).find(
+        ({ name }) => name === GENERATED,
+      );
+      if (!made) throw new Error("No case can be made from these rules");
+      await Bun.write(join(path, GENERATED), made.text);
+      return { lines: [`${GENERATED} is written. Pack the folder again`] };
+    },
+  },
+  {
+    usage: "try FOLDER CATALOG QUESTION",
+    run: async ([path = "", catalog = "", file = ""]) => {
+      const asked = question.safeParse(
+        await Bun.file(file)
+          .json()
+          .catch(() => null),
+      );
+      if (!asked.success) throw new Error(`${file} is no question as IAM asks it`);
+      const [answer] = await simulate(
+        await folder(path),
+        [asked.data as never],
+        await catalogAt(catalog),
+      );
+      if (!answer) throw new Error("No answer");
+      return {
+        lines: [`Cerbos: ${WORDS[answer.cerbos]}`, `Login service: ${WORDS[answer.service]}`],
+      };
+    },
+  },
+  {
+    usage: "compare OLD NEW CATALOG",
+    run: async ([old = "", now = "", catalog = ""]) => {
+      const { different, ran, left } = await compareDrafts(
+        await folder(old),
+        await folder(now),
+        await catalogAt(catalog),
+      );
+      return {
+        lines: [
+          ...left.map((one) => `Warning: no cases for ${one}`),
+          ...different.map(
+            ({ name, before, after }) => `${name}: ${WORDS[before]}, now ${WORDS[after]}`,
+          ),
+          different.length === 0
+            ? `No difference in the ${ran} cases that were run. ${OTHERS}`
+            : `${different.length} of ${ran} cases are decided differently`,
+        ],
+      };
+    },
+  },
+];
+
+const [name = "", ...args] = process.argv.slice(2);
+const command = commands.find(
+  ({ usage }) => usage.split(" ")[0] === name && usage.split(" ").length === args.length + 1,
+);
+if (!command) {
+  console.error(`Usage:\n${commands.map(({ usage }) => `  ${usage}`).join("\n")}`);
+  process.exit(2);
+}
+try {
+  const { lines, ok = true } = await command.run(args);
+  for (const line of lines) console.log(defused(line));
+  if (!ok) process.exit(1);
+} catch (error) {
+  console.error(defused(error instanceof Error ? error.message : "Failed"));
+  process.exit(1);
+}
