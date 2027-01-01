@@ -2,6 +2,7 @@ import type { SQL } from "bun";
 import { ADMIN_CLIENT, resolveUsable } from "./access.ts";
 import type { PolicyFiles } from "./policy-package.ts";
 import { type Context, Refused, type Tx } from "./runtime.ts";
+import type { Selector } from "./selectors.ts";
 
 /**
  * What the portal shows about policies. All of it is the service's own copy or its own memory.
@@ -15,8 +16,8 @@ export interface PolicyReport extends PolicyFiles {
   failedAt?: Date | null;
   /** For the hours and days in rules. */
   timeZone: string;
-  /** What signal sources supply here, such as "country.code". */
-  signals: string[];
+  /** What conditions can be about here. */
+  selectors: readonly Selector[];
 }
 /** The files here are wrong, so nothing is expected and nobody is let in. */
 export interface NoPolicies {

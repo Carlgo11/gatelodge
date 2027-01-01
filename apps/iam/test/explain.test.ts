@@ -1,7 +1,19 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { type Check, type Comparison, type ConditionView, explainPolicy } from "../src/explain.ts";
+import {
+  type Check,
+  type Comparison,
+  type ConditionView,
+  explainPolicy as explainWithParts,
+} from "../src/explain.ts";
 
+/** The parts of a condition are tested in selectors.test.ts. */
+const explainPolicy = (text: string) =>
+  JSON.parse(
+    JSON.stringify(explainWithParts(text), (key, value) =>
+      key === "condition" && value && "selector" in value ? undefined : value,
+    ),
+  ) as ReturnType<typeof explainWithParts>;
 const root = join(import.meta.dir, "../../..");
 const file = (name: string) => Bun.file(join(root, name)).text();
 const check = (
@@ -109,7 +121,7 @@ test("PV1 the example policy is explained completely", async () => {
             check('V.signals.country.code in ["SE", "NO"]', 'country.code is "SE" or "NO"', {
               signal: "country.code",
             }),
-            check("V.signals.device.managed == true", "device.managed is true", {
+            check("V.signals.device.managed == true", "device.managed is yes", {
               signal: "device.managed",
             }),
             {
@@ -119,17 +131,15 @@ test("PV1 the example policy is explained completely", async () => {
                   type: "all",
                   of: [
                     check("V.local.weekday <= 5", `Monday to Friday`, { clock: true }),
-                    check("V.local.hour >= 7", `07:00 or later`, { clock: true }),
-                    check("V.local.hour < 18", `Before 18:00`, { clock: true }),
+                    check("V.local.hour >= 7 && V.local.hour < 18", "From 07:00 to 18:00", {
+                      clock: true,
+                    }),
                   ],
                 },
-                {
-                  type: "all",
-                  of: [
-                    check('V.signals.signIn.method == "passkey"', "Signed in with a passkey"),
-                    check(FRESH, "Signed in less than 5 minutes ago"),
-                  ],
-                },
+                check(
+                  `V.signals.signIn.method == "passkey" && ${FRESH}`,
+                  "Passkey check within the last 5 minutes",
+                ),
               ],
             },
           ],
@@ -144,20 +154,21 @@ test.each([
   [`${L}.hour <= 18`, `Before 19:00`],
   [`${L}.hour > 18`, `19:00 or later`],
   [`${L}.hour >= 18`, `18:00 or later`],
-  [`${L}.hour == 18`, `From 18:00 to 18:59`],
+  [`${L}.hour == 18`, `From 18:00 to 19:00`],
   [`${L}.hour == 0`, `Before 01:00`],
   [`${L}.hour == 23`, `23:00 or later`],
   [`${L}.weekday < 5`, `Monday to Thursday`],
   [`${L}.weekday <= 5`, `Monday to Friday`],
-  [`${L}.weekday > 5`, `Saturday to Sunday`],
+  [`${L}.weekday > 5`, `Saturday or Sunday`],
   [`${L}.weekday >= 5`, `Friday to Sunday`],
   [`${L}.weekday == 5`, `Friday`],
-  [`${L}.minute < 30`, `Minute 0 to 29 of the hour`],
-  [`${L}.minute >= 30`, `Minute 30 to 59 of the hour`],
-  [`${L}.minute == 30`, `Minute 30 of the hour`],
-  [FRESH.replace("<", "<="), "Signed in at most 5 minutes ago"],
-  [FRESH.replace("5m", "1h"), "Signed in less than 1 hour ago"],
-  ["variables.signals.device.managed == false", "device.managed is false"],
+  [`${L}.hour >= 7 && ${L}.hour < 18`, "From 07:00 to 18:00"],
+  [`V.signals.signIn.method == "passkey" && ${FRESH}`, "Passkey check within the last 5 minutes"],
+  ['V.signals.signIn.method == "password"', "Sign-in method is Password and code"],
+  ['V.signals.signIn.method in ["passkey"]', "Sign-in method is Passkey"],
+  [FRESH, "Sign-in within the last 5 minutes"],
+  [FRESH.replace("5m", "1h"), "Sign-in within the last 1 hour"],
+  ["variables.signals.device.managed == false", "device.managed is no"],
   ["P.attr.signals.country.code == 'SE'", 'country.code is "SE"'],
   ["V.p.attr.signals.risk.score == 3", "risk.score is 3"],
   [`"open"  in\n${A}.actionsHere`, 'A grant for "open"'],
@@ -228,13 +239,14 @@ test.each([
   // The other way round this is nearly always true.
   'timestamp(V.signals.signIn.time) - V.now < duration("5m")',
   FRESH.replace("<", ">"),
+  FRESH.replace("<", "<="),
   FRESH.replace("5m", "0m"),
   FRESH.replace("5m", "-5m"),
   FRESH.replace("5m", "1h30m"),
   FRESH.replace("V.now", "now()"),
   FRESH.replace("V.now", "V.now.x"),
-  'V.signals.signIn.method == "password"',
-  'V.signals.signIn.method in ["passkey"]',
+  'V.signals.signIn.method == ""',
+  `${L}.minute < 30`,
   // Variables that are unknown, inherited or more than a name.
   "V.missing.signals.device.managed == true",
   "V.toString.device.managed == true",

@@ -53,6 +53,7 @@ interface SignalSubject {
   clientId: string;
   now: Date;
 }
+const words = z.string().regex(/^[^\p{C}\p{Zl}\p{Zp}"]{1,200}$/u);
 const declaration = z.strictObject({
   name: z.string().regex(/^[a-z][A-Za-z0-9]{0,31}$/),
   /** Who is the authority for these facts, for whoever reviews a policy. */
@@ -69,6 +70,13 @@ const declaration = z.strictObject({
       z.strictObject({
         type: z.enum(Object.keys(TYPES) as (keyof typeof TYPES)[]),
         optional: z.boolean().optional(),
+        /** For people who read or write a policy. Without one they see source.fact. */
+        name: words.optional(),
+        hint: words.optional(),
+        /** What the values mean that are known beforehand, such as countries. Others stay possible. */
+        values: z.record(z.string(), words).optional(),
+        /** Values that say nothing, such as a code for an unknown country. Exclusions refuse them. */
+        unknown: z.array(z.string().min(1)).optional(),
       }),
     )
     .refine((attributes) => Object.keys(attributes).length > 0),
@@ -96,10 +104,15 @@ const SOURCE_TIMEOUT = 500;
 /** The moment asked about is read before the source answers. */
 const MAX_AHEAD = 2 * SOURCE_TIMEOUT;
 const RESERVED = ["now", "local", "signIn"];
+const isText = (type: string) => type === "text" || type === "texts";
 
 /** Refuses at startup an incomplete declaration, and what would let one source speak for another. */
 export function checkSources(sources: readonly SignalSource[]): void {
   for (const { read: _, ...declared } of sources) declaration.parse(declared);
+  for (const { name, attributes } of sources)
+    for (const [fact, { type, values, unknown }] of Object.entries(attributes))
+      if ((values || unknown) && !isText(type))
+        throw new Error(`${name}.${fact}: only texts can have names and unknown values`);
   const names = sources.map((source) => source.name);
   if (new Set([...names, ...RESERVED]).size !== names.length + RESERVED.length)
     throw new Error("Signal sources need names of their own");

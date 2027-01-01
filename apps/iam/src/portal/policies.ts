@@ -4,6 +4,7 @@ import { defused } from "../plain.ts";
 import type { NoPolicies, PolicyReport } from "../policies.ts";
 import { explained, type Line, linesOf, noted, ruleFor, type Target } from "../requirements.ts";
 import { Refused } from "../runtime.ts";
+import type { Selector } from "../selectors.ts";
 import { type Content, fact, when } from "../web/shell.ts";
 import { highlighted } from "./highlight.ts";
 import { icon, portalPage, type Signed } from "./layout.ts";
@@ -78,7 +79,7 @@ const textsIn = (view: ConditionView): string[] =>
 function show(
   { actions, never, names, needs }: Line,
   { condition }: RuleView,
-  about: { file: string; kind: string; signals: string[]; zone: string },
+  about: { file: string; kind: string; selectors: readonly Selector[]; zone: string },
 ) {
   const place = never ? "" : placeOf(names, about.kind);
   const of = needs.map((part) => noted(part, about));
@@ -112,7 +113,7 @@ export function policiesPage(
   unusable: TargetName[] = [],
 ) {
   if ("problem" in shell.policies) return noPoliciesPage(shell, shell.policies);
-  const { revision, uncovered, signals, answeredAt, timeZone: zone } = shell.policies;
+  const { revision, uncovered, selectors, answeredAt, timeZone: zone } = shell.policies;
   const files = explained(shell.policies);
   const isTarget = Object.keys(target).length > 0;
   const isPart = search.trim() !== "" || isTarget;
@@ -135,7 +136,7 @@ export function policiesPage(
     const found = rules
       .flatMap((rule) => {
         if (isOther && isPart) return [];
-        const about = { file: name, kind, signals, zone };
+        const about = { file: name, kind, selectors, zone };
         const canApply = ({ actions: [first] }: Line, action = target.action ?? first) =>
           !isTarget || ruleFor(kind, rule, action ? { ...target, action } : target) !== false;
         return linesOf(kind, rule)

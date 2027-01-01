@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-
 import { type ConditionView, explainPolicy } from "../src/explain.ts";
 import { linesOf, type Need, needsOf, type PolicyFacts, type Target } from "../src/requirements.ts";
+import { SELECTORS } from "../src/selectors.ts";
 
 const A = "request.principal.attr";
 const R = "request.resource.attr";
@@ -41,7 +41,11 @@ const UNREAD = { name: "odd.yaml", text: "# nothing" };
 const facts = (...files: PolicyFacts["files"]): PolicyFacts => ({
   revision: "v_1",
   files,
-  signals: ["country.code", "device.managed"],
+  selectors: [
+    ...SELECTORS,
+    { id: "country.code", kind: "text", name: "country.code" },
+    { id: "device.managed", kind: "boolean", name: "device.managed" },
+  ],
 });
 const staging = { kind: "project", application: "demo", key: "staging", action: "deploy" };
 const needs = (rules: (Match | null)[], target: Target & typeof staging = staging) =>
@@ -55,7 +59,7 @@ const said = (view: ReturnType<typeof needs> | ConditionView): unknown =>
       : { [view.type]: view.of.map(said) };
 const PASSKEY = "A passkey check for exactly this operation";
 const SWEDEN = 'country.code is "SE"';
-const MANAGED = "device.managed is true";
+const MANAGED = "device.managed is yes";
 
 test("PV11 a rule that asks for the grant needs nothing more, nor does one without a condition", () => {
   expect(needs([grant()])).toBe("nothing");

@@ -28,6 +28,7 @@ import { createPortal } from "./portal/app.ts";
 import { portalSignIn, privately } from "./portal/signin.ts";
 import { openWithMethods, readEntries } from "./registry.ts";
 import { systemRuntime } from "./runtime.ts";
+import { selectorsOf } from "./selectors.ts";
 import { checkSources, type SignalSource } from "./signals.ts";
 import { createApp } from "./web/app.ts";
 import { loadBrands } from "./web/branding.ts";
@@ -128,9 +129,7 @@ if (config.portal) {
             answeredAt: noticed.answeredAt(),
             failedAt: noticed.failedAt(),
             timeZone: config.timeZone,
-            signals: sources.flatMap(({ name, attributes }) =>
-              Object.keys(attributes).map((attribute) => `${name}.${attribute}`),
-            ),
+            selectors: selectorsOf(sources),
           },
     script: await bundled("portal/client.ts"),
     log: counted("portal", log),

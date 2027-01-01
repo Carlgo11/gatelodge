@@ -1,5 +1,6 @@
 import type { PolicyReport } from "../src/policies.ts";
 import type { Signed } from "../src/portal/layout.ts";
+import { SELECTORS } from "../src/selectors.ts";
 
 /** What the tests of the portal's pages have in common. */
 export const shell = {
@@ -20,7 +21,7 @@ export const report = (change: Partial<PolicyReport> = {}): PolicyReport => ({
   startedAt: new Date("2026-01-02T03:04:00Z"),
   answeredAt: new Date("2026-01-02T05:06:00Z"),
   timeZone: "Europe/Stockholm",
-  signals: ["country.code"],
+  selectors: [...SELECTORS, { id: "country.code", kind: "text", name: "country.code" }],
   ...change,
 });
 

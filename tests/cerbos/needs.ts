@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { type ConditionView, explainPolicy } from "../../apps/iam/src/explain.ts";
 import { requireOneMeaning } from "../../apps/iam/src/policy-format.ts";
 import { type Line, linesOf, needsOf } from "../../apps/iam/src/requirements.ts";
+import { SELECTORS, type Selector } from "../../apps/iam/src/selectors.ts";
 import { compile } from "./image.ts";
 
 const seed = Number(process.env.SEED ?? 1);
@@ -192,10 +193,14 @@ try {
             `${name} ${resource}`,
             details.success?.effect ?? details.failure?.actual ?? "",
           );
-  const signals = ["country.code", "device.managed"];
+  const selectors: Selector[] = [
+    ...SELECTORS,
+    { id: "country.code", kind: "text", name: "Country" },
+    { id: "device.managed", kind: "boolean", name: "Managed device" },
+  ];
   for (const { kind, target } of asked)
     for (const action of ACTIONS) {
-      const { needs } = needsOf({ revision: "v", files, signals }, { kind, action, ...target });
+      const { needs } = needsOf({ revision: "v", files, selectors }, { kind, action, ...target });
       const at = `${action} ${kind}_${nameOf(target)}`;
       const answers = [effects.get(`only ${at}`), effects.get(`everything ${at}`)];
       if (!answers.every((effect) => effect === "EFFECT_ALLOW" || effect === "EFFECT_DENY"))

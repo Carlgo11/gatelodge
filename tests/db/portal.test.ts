@@ -13,6 +13,7 @@ import { createPortal } from "../../apps/iam/src/portal/app.ts";
 import { SignInFailed } from "../../apps/iam/src/portal/signin.ts";
 import { readEntries, registerApplication } from "../../apps/iam/src/registry.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
+import { SELECTORS } from "../../apps/iam/src/selectors.ts";
 import { endSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
 import { brandingSchema, loadBrands } from "../../apps/iam/src/web/branding.ts";
@@ -34,7 +35,7 @@ const report: PolicyReport = {
   startedAt: new Date("2030-01-01T00:00:00Z"),
   answeredAt: null,
   timeZone: "UTC",
-  signals: [],
+  selectors: SELECTORS,
 };
 const transaction = { state: "s", nonce: "n", verifier: "v" };
 

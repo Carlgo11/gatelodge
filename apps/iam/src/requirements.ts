@@ -8,11 +8,12 @@ import {
   type RuleView,
 } from "./explain.ts";
 import type { PolicyReport } from "./policies.ts";
+import type { Selector } from "./selectors.ts";
 
 // What policies ask for besides a grant, in one place at a time. Nothing is decided here. Only names
 // and the grant are filled in, because those are known before anyone asks. The rest is only shown.
 
-export type PolicyFacts = Pick<PolicyReport, "revision" | "files" | "signals">;
+export type PolicyFacts = Pick<PolicyReport, "revision" | "files" | "selectors">;
 /** What is asked about. Whatever is left out is not known. */
 export interface Target {
   kind?: string;
@@ -38,10 +39,13 @@ interface ExplainedFile {
   view: PolicyView | null;
 }
 /** The files stay the same while the service runs, so each is read once. */
-export function explained({ files }: Pick<PolicyFacts, "files">): ExplainedFile[] {
+export function explained({
+  files,
+  selectors,
+}: Pick<PolicyFacts, "files" | "selectors">): ExplainedFile[] {
   const known = views.get(files);
   if (known) return known;
-  const read = files.map(({ name, text }) => ({ name, view: explainPolicy(text) }));
+  const read = files.map(({ name, text }) => ({ name, view: explainPolicy(text, selectors) }));
   views.set(files, read);
   return read;
 }
@@ -193,12 +197,12 @@ export function linesOf(kind: string, rule: RuleView): Line[] {
 /** With what a reader has to know about each check in it. */
 export function noted(
   view: ConditionView,
-  { file, kind, signals }: { file: string; kind: string; signals: string[] },
+  { file, kind, selectors }: { file: string; kind: string; selectors: readonly Selector[] },
 ): Need {
-  const about = { file, kind, signals };
+  const about = { file, kind, selectors };
   if (view.type !== "check") return { ...view, of: view.of.map((part) => noted(part, about)) };
   const never =
-    view.signal !== undefined && !signals.includes(view.signal)
+    view.signal !== undefined && !selectors.some(({ id }) => id === view.signal)
       ? "nothing supplies this"
       : undefined;
   // Only an application that is open already can ask for a check of an operation.
@@ -224,7 +228,8 @@ export function needsOf(
     for (const rule of view.rules) {
       const left = ruleFor(view.kind, rule, target);
       if (left === true) return { needs: "nothing", unread };
-      if (left) ways.push(noted(left, { file: name, kind: view.kind, signals: report.signals }));
+      if (left)
+        ways.push(noted(left, { file: name, kind: view.kind, selectors: report.selectors }));
     }
   }
   const of = ways.flatMap((way) => (way.type === "any" ? way.of : [way]));

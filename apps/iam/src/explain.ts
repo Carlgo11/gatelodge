@@ -1,6 +1,15 @@
 import { split, type Token, tokensOf, unwrap } from "./expression.ts";
 import { isPlain } from "./plain.ts";
 import { type Match, policyFile } from "./policy-format.ts";
+import {
+  type Condition,
+  conditionWords,
+  isQuotable,
+  plainText,
+  readCondition,
+  SELECTORS,
+  type Selector,
+} from "./selectors.ts";
 
 /** The application or key next to fixed names. */
 export interface Comparison {
@@ -25,6 +34,8 @@ export interface Check extends About {
   expression: string;
   /** Without words it is shown as it is written. It is never left out. */
   words: string | null;
+  /** The same as parts, if it is one of those that the policy workspace can write. */
+  condition?: Condition;
 }
 /** A condition, as far as this project can say it in words. */
 export type ConditionView = { type: "all" | "any"; of: ConditionView[] } | Check;
@@ -99,94 +110,54 @@ function resolve(path: string, local: Variables): string {
 }
 
 const quoted = (value: string) => `"${value}"`;
-/** Quotes and odd spaces could forge the sentence around a value, and some letters look like others. */
-const isQuotable = (value: string) => /^[!#-~]+( [!#-~]+)*$/.test(value);
 
 /** Exact, because IAM always sends both names. */
 const NAMES = { application: "Application", key: "Resource" };
 export const nameWords = ({ name, not, values }: Comparison) =>
   `${NAMES[name]} ${not ? "is not" : "is"} ${values.map(quoted).join(" or ")}`;
 
-const DAYS = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const CLOCK = { weekday: [1, 7], hour: [0, 23], minute: [0, 59] } as const;
-function clockWords(unit: keyof typeof CLOCK, sign: string, value: number): string | null {
-  const [min, max] = CLOCK[unit];
-  const low = sign === ">" ? value + 1 : sign === ">=" || sign === "==" ? value : min;
-  const high = sign === "<" ? value - 1 : sign === "<=" || sign === "==" ? value : max;
-  // Always or never true, or not a time. That is hardly what the author meant.
-  if (low < min || high > max || low > high || (low === min && high === max)) return null;
-  const hour = (at: number) => String(at).padStart(2, "0");
-  if (unit === "weekday") return low === high ? `${DAYS[low]}` : `${DAYS[low]} to ${DAYS[high]}`;
-  if (unit === "minute") return `Minute ${low === high ? low : `${low} to ${high}`} of the hour`;
-  if (low === min) return `Before ${hour(high + 1)}:00`;
-  if (high === max) return `${hour(low)}:00 or later`;
-  return `From ${hour(low)}:00 to ${hour(high)}:59`;
-}
-
-const AGE =
-  /^timestamp \( @signals\.now \) - timestamp \( @signals\.signIn\.time \) (<=?) duration \( " \)$/;
-const UNITS: Record<string, string> = { s: "second", m: "minute", h: "hour" };
-
-/** Matches the whole expression, with a quote for each text and "#" for each number. */
-function wordsFor(tokens: Token[], local: Variables): ({ words: string | null } & About) | null {
+/** Words for one expression, or null if nobody can say it exactly. */
+function wordsFor(tokens: Token[], { local, selectors }: Reading): Partial<Check> | null {
+  const text = plainText(tokens, (path) => resolve(path, local));
+  if (text === null) return null;
   const values = tokens.flatMap(({ type, value }) => (type === "text" ? [value] : []));
-  const number = Number(tokens.find(({ type }) => type === "number")?.value);
-  const shape = tokens
-    .map(({ type, value }) =>
-      type === "text"
-        ? '"'
-        : type === "number"
-          ? "#"
-          : type === "path"
-            ? resolve(value, local)
-            : value,
-    )
-    .join(" ");
+  const condition = readCondition(text, selectors);
+  if (condition) {
+    const { selector } = condition;
+    return {
+      words: conditionWords(condition, selectors),
+      condition,
+      ...(selector === "boundProof" ? { proof: true } : {}),
+      ...(selector.startsWith("local.") ? { clock: true } : {}),
+      ...(SELECTORS.some(({ id }) => id === selector) ? {} : { signal: selector }),
+    };
+  }
+  if (!values.every(isQuotable)) return null;
+  const shape = text.replaceAll(/"[^"]*"/g, '"');
   const [first = ""] = values;
-
-  if (shape === '" in @actionsHere')
-    return isQuotable(first) ? { words: `A grant for ${quoted(first)}`, grant: first } : null;
-  if (shape === "@boundProof == true")
-    return { words: "A passkey check for exactly this operation", proof: true };
-  if (shape === '@signals.signIn.method == "')
-    return first === "passkey" ? { words: "Signed in with a passkey" } : null;
-
+  if (shape === '" in @actionsHere') return { words: `A grant for ${quoted(first)}`, grant: first };
   const named = /^@@(application|key) ([!=]= "|in \[ "(?: , ")* \])$/.exec(shape);
-  if (named) {
-    if (!values.every(isQuotable)) return null;
-    const name = named[1] as Comparison["name"];
-    const not = named[2]?.startsWith("!") ?? false;
-    const target = { name, not, values };
-    return { words: nameWords(target), target };
-  }
-
-  const age = AGE.exec(shape);
-  if (age) {
-    const [, count, unit = ""] = /^([1-9]\d{0,3})([smh])$/.exec(first) ?? [];
-    if (!count) return null;
-    const limit = age[1] === "<" ? "less than" : "at most";
-    const units = `${UNITS[unit]}${count === "1" ? "" : "s"}`;
-    return { words: `Signed in ${limit} ${count} ${units} ago` };
-  }
-  const clock = /^@signals\.local\.(weekday|hour|minute) (==|<=?|>=?) #$/.exec(shape);
-  if (clock) {
-    const words = clockWords(clock[1] as keyof typeof CLOCK, clock[2] ?? "", number);
-    return words === null ? null : { words, clock: true };
-  }
-
-  const [, source = "", fact = "", test = ""] =
-    /^@signals\.(\w+)\.(\w+) (== (?:"|#|true|false)|in \[ "(?: , ")* \])$/.exec(shape) ?? [];
-  if (!source || ["now", "local", "signIn"].includes(source)) return null;
-  if (!values.every(isQuotable) || (test === "== #" && !Number.isSafeInteger(number))) return null;
-  const answer =
-    values.length > 0 ? values.map(quoted).join(" or ") : test === "== #" ? number : test.slice(3);
-  const signal = `${source}.${fact}`;
-  return { words: `${signal} is ${answer}`, signal };
+  if (!named) return null;
+  const name = named[1] as Comparison["name"];
+  const target = { name, not: named[2]?.startsWith("!") ?? false, values };
+  return { words: nameWords(target), target };
 }
 
-function explainExpression(source: string, local: Variables): ConditionView {
+interface Reading {
+  local: Variables;
+  selectors: readonly Selector[];
+}
+function explainExpression(source: string, about: Reading): ConditionView {
   const whole: ConditionView = { type: "check", expression: source, words: null };
+  const check = (tokens: Token[]): Check => ({
+    type: "check",
+    expression: source.slice(tokens[0]?.start, tokens.at(-1)?.end),
+    words: null,
+    ...wordsFor(unwrap(tokens), about),
+  });
   const view = (tokens: Token[]): ConditionView => {
+    const all = check(tokens);
+    if (all.words !== null) return all;
     const inner = unwrap(tokens);
     // "or" first, because "and" binds more tightly.
     for (const [operator, type] of [
@@ -194,25 +165,46 @@ function explainExpression(source: string, local: Variables): ConditionView {
       ["&&", "all"],
     ] as const) {
       const parts = split(inner, operator);
-      if (parts.length > 1 && parts.every((part) => part.length > 0))
-        return { type, of: parts.map(view) };
+      if (parts.length < 2 || parts.some((part) => part.length === 0)) continue;
+      const of: ConditionView[] = [];
+      for (let at = 0; at < parts.length; ) {
+        // Some conditions are written as several parts, such as a time from and to.
+        let end = Math.min(parts.length, at + MAX_JOINED);
+        let joined: Check | undefined;
+        for (; end > at + 1 && !joined; end--) {
+          const last = parts[end - 1]?.at(-1);
+          const one = check(
+            inner.filter(
+              (t) => t.start >= (parts[at]?.[0]?.start ?? 0) && t.end <= (last?.end ?? 0),
+            ),
+          );
+          if (one.words !== null) joined = one;
+        }
+        of.push(joined ?? view(parts[at] ?? []));
+        at = joined ? end + 1 : at + 1;
+      }
+      return { type, of };
     }
-    const expression = source.slice(tokens[0]?.start, tokens.at(-1)?.end);
-    return { type: "check", expression, words: null, ...wordsFor(inner, local) };
+    return all;
   };
   const tokens = tokensOf(source);
   return tokens && tokens.length > 0 ? view(tokens) : whole;
 }
+/** So that a long list of parts does not take long. */
+const MAX_JOINED = 20;
 
-function explainMatch(match: Match, local: Variables): ConditionView {
-  if ("expr" in match) return explainExpression(match.expr, local);
+function explainMatch(match: Match, about: Reading): ConditionView {
+  if ("expr" in match) return explainExpression(match.expr, about);
   const [type, { of }] =
     "all" in match ? (["all", match.all] as const) : (["any", match.any] as const);
-  return { type, of: of.map((inner) => explainMatch(inner, local)) };
+  return { type, of: of.map((inner) => explainMatch(inner, about)) };
 }
 
 /** One policy file in words, with times in the configured time zone, or null if any part of it would be left out or misread. */
-export function explainPolicy(text: string): PolicyView | null {
+export function explainPolicy(
+  text: string,
+  selectors: readonly Selector[] = SELECTORS,
+): PolicyView | null {
   try {
     // Hidden characters could make two keys or values look alike.
     if (text.length > MAX_TEXT || !isPlain(text.replace(/[\t\r\n]/g, ""))) return null;
@@ -228,7 +220,9 @@ export function explainPolicy(text: string): PolicyView | null {
       rules: rules.map(({ actions, roles, condition }) => ({
         actions,
         roles,
-        condition: condition ? explainMatch(condition.match, variables?.local ?? {}) : null,
+        condition: condition
+          ? explainMatch(condition.match, { local: variables?.local ?? {}, selectors })
+          : null,
       })),
     };
   } catch {
