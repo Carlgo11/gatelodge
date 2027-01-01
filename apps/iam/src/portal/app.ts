@@ -267,7 +267,10 @@ export function createPortal({
   app.get("/overview", async (c) => {
     const signed = await shell(c);
     const facts = await showOverview(context, reference(c));
-    const differences = catalog && (await listDifferences(context, reference(c), catalog));
+    const removed = config.clients
+      .filter(({ state }) => state === "removed")
+      .map(({ clientId }) => clientId);
+    const differences = catalog && (await listDifferences(context, reference(c), catalog, removed));
     const named = config.clients.map(({ clientId }) => clientId);
     const hidden = getCookie(c, COOKIES.steps) === "hidden";
     return c.html(overviewPage(signed, { facts, differences, named, hidden }));
@@ -360,7 +363,7 @@ export function createPortal({
   app.get("/connect/download", (c) => wizard(c, true));
   /** Nobody else may fill it in. A link could otherwise hand an owner a file with its own addresses. */
   const answersFrom = (c: C) => {
-    const own = ["same-origin", "none"].includes(c.req.header("sec-fetch-site") ?? "");
+    const own = c.req.header("sec-fetch-site") === "same-origin";
     return answersOf((name) => (own ? c.req.query(name) : undefined));
   };
   app.get("/system", async (c) => {

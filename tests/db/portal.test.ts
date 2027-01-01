@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { check } from "../../apps/iam/src/access.ts";
+import { listDifferences } from "../../apps/iam/src/directory.ts";
 import { redeem } from "../../apps/iam/src/enrollment.ts";
 import type { Issuer } from "../../apps/iam/src/issuer.ts";
 import {
@@ -627,7 +628,7 @@ describe("the portal's pages", () => {
     expect(file.headers.get("content-disposition")).toContain('filename="wiki.yaml"');
     expect(await file.text()).toContain('callbacks: ["https://wiki.example.test/cb"]');
     for (const step of ["file", "download"])
-      for (const site of ["cross-site", "same-site", ""]) {
+      for (const site of ["cross-site", "same-site", "none", ""]) {
         const { status, headers } = await portal.send(`/connect/${step}?${wiki}`, from(site));
         expect([status, headers.get("location")], site).toEqual([302, "/connect"]);
       }
@@ -700,13 +701,23 @@ describe("the portal's pages", () => {
     knowing.cookies = portal.cookies;
     const { text } = await knowing.open(path);
     expect(text).toMatch(/idleMinutes changes from \d+ to 15/);
-    expect(text).toContain("To finish the change, run <code>ssoctl app apply</code>");
+    expect(text).toContain("Nothing of this is applied before");
+    expect(text).not.toContain("To finish the change");
     expect(text).toContain("be done)");
     expect((await knowing.open("/applications/admin/configuration")).text).not.toContain("differ.");
+    expect((await knowing.open("/overview")).text).toContain("Its file asks for what can");
+    const found = async (removed: string[]) =>
+      (await listDifferences(db.runtime, secret(), { entries: [], held: [] }, removed)).map(
+        ({ clientId, kind }) => [clientId, kind],
+      );
+    expect(await found(["demo"])).toEqual([["demo", "unfinished"]]);
+    await db.root`UPDATE iam.applications SET enabled = false, removed_at = now() WHERE client_id = 'demo'`;
+    expect(await found(["demo"])).toEqual([]);
+    expect((await knowing.open("/overview")).text).toContain("was removed for good");
   });
 
   test("W3-1 the first steps follow from facts, and end by themselves", async () => {
-    await db.root`UPDATE iam.principals SET state = 'suspended' WHERE id = ${w.robin.id}`;
+    await db.root`UPDATE iam.principals SET state = 'pending' WHERE id = ${w.robin.id}`;
     await enter();
     const steps = async () => {
       const { text } = await page("/overview");
@@ -730,6 +741,10 @@ describe("the portal's pages", () => {
     await w.open(w.robin.key);
     expect(await steps()).toBeNull();
     expect((await page("/overview")).text).not.toContain("Show the first steps");
+    // An installation that was in use is never new again.
+    await db.root`UPDATE iam.grants SET revoked_at = now()`;
+    await db.root`UPDATE iam.principals SET state = 'suspended' WHERE id = ${w.robin.id}`;
+    expect(await steps()).toBeNull();
   });
 
   test("W3-2 the overview says what is wrong, and where it can't look", async () => {

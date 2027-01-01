@@ -20,8 +20,12 @@ const MINUTE = 60_000;
 /** Only what is known to be so. What can't be seen from here is never in this list, and never fine. */
 function attention(shell: Signed, { facts, differences, named }: Shown, isSetUp: boolean) {
   const rows: Content[] = [];
-  const add = (picture: Parameters<typeof square>[0], what: string, why: string, end: Content) =>
-    rows.push(row(square(picture), html`<strong>${what}</strong>`, why, end));
+  const add = (
+    picture: Parameters<typeof square>[0],
+    what: string,
+    why: Content | string,
+    end: Content,
+  ) => rows.push(row(square(picture), html`<strong>${what}</strong>`, why, end));
   const to = (href: string, text: string) => html`<a class="link" href="${href}">${text}</a>`;
   const profile = to(`${shell.login}/profile`, "Add a spare");
   if (facts.keys < facts.needed)
@@ -39,6 +43,7 @@ function attention(shell: Signed, { facts, differences, named }: Shown, isSetUp:
       profile,
     );
   const report = reportOf(shell);
+  const { answeredAt = null, failedAt = null } = report ?? {};
   if (!report)
     add(
       "code",
@@ -47,6 +52,13 @@ function attention(shell: Signed, { facts, differences, named }: Shown, isSetUp:
       to("/policies", "See why"),
     );
   else {
+    if (answeredAt && failedAt && failedAt > answeredAt)
+      add(
+        "code",
+        "The policy service did not answer last time",
+        html`At ${when(failedAt)}. Without its answers nobody can open an application`,
+        to("/policies", "See the policies"),
+      );
     if (!report.answeredAt && facts.at.getTime() - report.startedAt.getTime() > MINUTE)
       add(
         "code",
@@ -69,13 +81,21 @@ function attention(shell: Signed, { facts, differences, named }: Shown, isSetUp:
       "Run the operator's retry command",
       to("/audit", "Audit log"),
     );
-  for (const { clientId, name, isNew } of differences ?? [])
-    add(
-      "apps",
-      isNew ? `${name} is not registered yet` : `${name} differs from its settings file`,
-      "To finish it, run ssoctl app apply",
-      isNew ? html`` : to(`/applications/${clientId}/configuration`, "What differs"),
-    );
+  for (const { clientId, name, kind } of differences ?? []) {
+    const details = to(`/applications/${clientId}/configuration`, "What differs");
+    const [what, why, end] = {
+      new: ["is not registered yet", "To finish it, run ssoctl app apply", ""],
+      apply: ["differs from its settings file", "To finish it, run ssoctl app apply", details],
+      stuck: ["differs from its settings file", "Its file asks for what can't be done", details],
+      gone: ["was removed for good", "But a file still describes it. It needs a new client ID", ""],
+      unfinished: [
+        "is closed, but not removed yet",
+        `Its access and sessions end with ssoctl app remove ${clientId}`,
+        "",
+      ],
+    }[kind] as [string, string, Content];
+    add("apps", `${name} ${what}`, why, end);
+  }
   for (const { clientId, name } of facts.applications)
     if (!named.includes(clientId))
       add(
@@ -140,6 +160,9 @@ export const overviewPage = (shell: Signed, shown: Shown) => {
   const starting = !isSetUp && !hidden;
   const rows = attention(shell, shown, !starting);
   const report = reportOf(shell);
+  const unlike =
+    (differences?.length ?? 0) +
+    applications.filter(({ clientId }) => !shown.named.includes(clientId)).length;
   const on = applications.filter(({ enabled }) => enabled).length;
   const off = applications.length - on;
   return portalPage(
@@ -188,7 +211,7 @@ export const overviewPage = (shell: Signed, shown: Shown) => {
           html`<dl class="facts pad">
               ${fact("Policy service", !report ? "Not asked, because the policy files are wrong" : report.answeredAt ? html`Last answered ${when(report.answeredAt)}` : "No answer since the start")}
               ${fact("Connected applications", applications.length === 0 ? "None" : `${on} on${off > 0 ? `, ${off} off` : ""}`)}
-              ${fact("Compared with their files", differences === null ? "Not known here" : differences.length === 0 ? "The same" : `${differences.length} differ`)}
+              ${fact("Compared with their files", differences === null ? "Not known here" : unlike === 0 ? "The same" : `${unlike} differ`)}
               ${fact("Sign-outs not yet delivered", many(sent.waiting))}
               ${fact("Owners", `${owners}`)}
             </dl>

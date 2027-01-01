@@ -139,8 +139,10 @@ test("PV1 only an answer with the expected revision counts as one", async () => 
   );
   await expect(noticed.evaluator(input)).rejects.toThrow(PolicyUnavailable);
   expect(noticed.answeredAt()).toBeNull();
+  expect(noticed.failedAt()).toEqual(new Date(1));
   expect(await noticed.evaluator(input)).toBe("deny");
-  expect(noticed.answeredAt()).toEqual(new Date(1));
+  expect(noticed.answeredAt()).toEqual(new Date(2));
   await expect(noticed.evaluator(input)).rejects.toThrow(PolicyUnavailable);
-  expect(noticed.answeredAt()).toEqual(new Date(1));
+  expect(noticed.answeredAt()).toEqual(new Date(2));
+  expect(noticed.failedAt()).toEqual(new Date(3));
 });

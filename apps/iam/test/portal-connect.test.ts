@@ -50,7 +50,18 @@ test("W4-4 what the wizard takes, the check before a deployment takes too", () =
 test("W4-4 what a deployment would refuse is refused beside its field", () => {
   for (const name of ["", "a\nb: c", "a\u202eb", "x".repeat(201)])
     expect(wrong({ name })).toEqual(["name"]);
-  for (const clientId of ["", "Wiki", "-x", "a b", "a;b", "demo", "admin", "iam", "x".repeat(64)])
+  for (const clientId of [
+    "",
+    "Wiki",
+    "-x",
+    "x-",
+    "a b",
+    "a;b",
+    "demo",
+    "admin",
+    "iam",
+    "x".repeat(64),
+  ])
     expect(wrong({ clientId }), clientId).toEqual(["clientId"]);
   expect(wrong({}, true)).toEqual(["clientId"]);
   for (const callback of [

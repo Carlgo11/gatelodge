@@ -19,6 +19,10 @@ const asOwner = <T>(
 /** Whether the application "a" of a query works. The functions in the database can't see the settings. */
 const opened = (tx: Tx, { open }: Context) =>
   tx`(a.enabled AND a.client_id = ANY(${tx.array([...open], "text")}))`;
+const tooSlow = (error: unknown): never => {
+  const stopped = error instanceof SQL.PostgresError && error.errno === "57014";
+  throw stopped ? new Refused("too_slow") : error;
+};
 const known = (id: string) => {
   if (!isUuid(id)) throw new Refused("not_found");
   return id;
@@ -44,6 +48,7 @@ export interface Overview {
 }
 export const showOverview = (context: Context, reference: string): Promise<Overview> =>
   asOwner(context, reference, async (tx, now, { principalId }) => {
+    await tx`SET LOCAL statement_timeout = '5s'`;
     const [facts] = await tx<
       [Pick<Overview, "keys" | "needed" | "owners" | "done"> & { waiting: number; failed: number }]
     >`
@@ -58,14 +63,14 @@ export const showOverview = (context: Context, reference: string): Promise<Overv
             ORDER BY created_at DESC LIMIT 1000) d
           WHERE NOT EXISTS (SELECT 1 FROM iam.deliveries s WHERE s.principal = d.principal
             AND s.created_at = d.created_at AND s.work = d.work AND s.delivered)) AS waiting,
+        -- Also what is over, or a running installation would be new again.
         jsonb_build_object(
           'application', EXISTS (SELECT 1 FROM iam.applications
-            WHERE client_id <> ${ADMIN_CLIENT} AND removed_at IS NULL),
+            WHERE client_id <> ${ADMIN_CLIENT}),
           'group', EXISTS (SELECT 1 FROM iam.grants g JOIN iam.resources r ON r.id = g.resource_id
-            JOIN iam.applications a ON a.id = r.application_id AND a.removed_at IS NULL
-            JOIN iam.groups k ON k.id = g.group_id AND k.state = 'active' AND k.principal_id IS NULL
-            WHERE g.revoked_at IS NULL AND (g.valid_until IS NULL OR g.valid_until > ${now})),
-          'person', EXISTS (SELECT 1 FROM iam.principals WHERE state = 'active' AND id <> ${principalId}),
+            JOIN iam.groups k ON k.id = g.group_id AND k.principal_id IS NULL),
+          'person', EXISTS (SELECT 1 FROM iam.principals p WHERE p.state <> 'pending' AND p.id <> ${principalId}
+            AND EXISTS (SELECT 1 FROM iam.credentials c WHERE c.principal_id = p.id)),
           'session', EXISTS (SELECT 1 FROM iam.rp_sessions s JOIN iam.applications a ON a.id = s.application_id
             WHERE a.client_id <> ${ADMIN_CLIENT})) AS done`;
     const applications = await tx<Overview["applications"]>`
@@ -92,7 +97,7 @@ export const showOverview = (context: Context, reference: string): Promise<Overv
       applications: [...applications],
       recent: [...recent],
     };
-  });
+  }).catch(tooSlow);
 export const showOwner = (context: Context, reference: string) =>
   asOwner(context, reference, async (tx, _now, { principalId }) => {
     const [owner] = await tx<[Portrait & { email: string }]>`
@@ -621,12 +626,12 @@ export const countRefused = (
 ): Promise<{ refused: number; whole: boolean }> =>
   asOwner(context, reference, async (tx, now) => {
     const [found] = await tx<[{ refused: number; whole: boolean }]>`
-      WITH denied AS MATERIALIZED (SELECT target_id FROM iam.audit_events
+      WITH denied AS MATERIALIZED (SELECT target_id, details->>'client' AS client FROM iam.audit_events
         WHERE event_type = 'access.decided' AND outcome = 'denied'
           AND occurred_at > ${after(now, -7 * 24 * 60 * MINUTE)}
         ORDER BY occurred_at DESC LIMIT 10001)
       SELECT (SELECT count(*) FROM denied) <= 10000 AS whole,
-        (SELECT count(*)::int FROM denied WHERE target_id IN (SELECT r.id FROM iam.resources r
+        (SELECT count(*)::int FROM denied WHERE client = ${clientId} OR target_id IN (SELECT r.id FROM iam.resources r
           JOIN iam.applications a ON a.id = r.application_id WHERE a.client_id = ${clientId})) AS refused`;
     return found;
   });
@@ -646,22 +651,40 @@ export const showDifferences = (
 export interface Difference {
   clientId: string;
   name: string;
-  isNew: boolean;
+  /**
+   * "apply" can be finished with one command, "new" too. "stuck" asks for what can't be, "gone" was
+   * removed for good but is in the files again, and "unfinished" is removed in its file only.
+   */
+  kind: "apply" | "new" | "stuck" | "gone" | "unfinished";
 }
-/** Which applications are not registered as their files say. */
+/** Which applications are not registered as their files say. `removed` are those the files end. */
 export const listDifferences = (
   context: Context,
   reference: string,
   { entries, held }: Catalog,
+  removed: string[],
 ): Promise<Difference[]> =>
   asOwner(context, reference, async (tx) => {
     const found: Difference[] = [];
     for (const entry of entries) {
       const { known, content, rules } = await compare(tx, entry, held);
       if (content.length + rules.length > 0)
-        found.push({ clientId: entry.clientId, name: entry.name, isNew: !known });
+        found.push({
+          clientId: entry.clientId,
+          name: entry.name,
+          kind: known?.removed
+            ? "gone"
+            : [...content, ...rules].some(({ refused }) => refused)
+              ? "stuck"
+              : known
+                ? "apply"
+                : "new",
+        });
     }
-    return found;
+    const left = await tx<{ clientId: string; name: string }[]>`
+      SELECT client_id AS "clientId", name FROM iam.applications
+      WHERE client_id = ANY(${tx.array(removed, "text")}) AND removed_at IS NULL ORDER BY name`;
+    return [...found, ...left.map((one) => ({ ...one, kind: "unfinished" as const }))];
   });
 /** Also one that was removed, because its ID is never used again. */
 export const isRegistered = (context: Context, reference: string, clientId: string) =>
@@ -790,7 +813,4 @@ export const showAudit = (
       older: events.length > AUDIT_PAGE ? (shown.at(-1)?.sequence ?? null) : null,
       deliveries: [...deliveries],
     };
-  }).catch((error: unknown) => {
-    const stopped = error instanceof SQL.PostgresError && error.errno === "57014";
-    throw stopped ? new Refused("too_slow") : error;
-  });
+  }).catch(tooSlow);

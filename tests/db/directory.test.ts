@@ -11,6 +11,7 @@ import {
   showApplication,
   showAudit,
   showGroup,
+  showOverview,
   showOwner,
   showPerson,
 } from "../../apps/iam/src/directory.ts";
@@ -308,6 +309,9 @@ describe("A02 the audit page", () => {
       expect(deliveries[0]).toMatchObject({ status: "failed", person: "robin" });
       expect(deliveries).toHaveLength(20);
     }
+    const began = performance.now();
+    expect((await showOverview(db.runtime, owner)).sent).toEqual({ waiting: 1, failed: 1 });
+    expect(performance.now() - began).toBeLessThan(1500);
     const plan = async (where: string) =>
       JSON.stringify(
         await db.root.unsafe(

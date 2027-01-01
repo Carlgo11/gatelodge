@@ -116,15 +116,20 @@ export function cerbosEvaluator(service: PolicyService): PolicyEvaluator {
   };
 }
 
-/** Remembers when a trustworthy answer last came. The evaluator accepts only the expected revision. */
+/** Remembers when a trustworthy answer last came, and when one last did not. The evaluator accepts only the expected revision. */
 export function noticing(evaluator: PolicyEvaluator, now: () => Date) {
   let answered: Date | null = null;
+  let failed: Date | null = null;
   return {
     evaluator: (async (input) => {
-      const answer = await evaluator(input);
+      const answer = await evaluator(input).catch((error) => {
+        failed = now();
+        throw error;
+      });
       answered = now();
       return answer;
     }) satisfies PolicyEvaluator,
     answeredAt: () => answered,
+    failedAt: () => failed,
   };
 }

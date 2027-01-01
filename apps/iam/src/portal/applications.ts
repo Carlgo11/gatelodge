@@ -231,7 +231,7 @@ export const configurationPage = (
   if (client?.confirmed)
     facts.push(["Returns after a confirmation to", addresses([client.confirmed])]);
   facts.push(...rulesOf(app), ["Nonce", app.nonce === "required" ? "Required" : "Not needed"]);
-  const applying = differences?.some(({ refused }) => !refused);
+  const applying = differences?.every(({ refused }) => !refused);
   return pageOf(
     shell,
     app,
@@ -247,7 +247,7 @@ export const configurationPage = (
       differences && differences.length > 0
         ? html`<div class="calm-note"><p><strong>The files and what is registered differ.</strong></p>
             <ul>${differences.map(({ what, refused }) => html`<li>${what}${refused ? " (can't be done)" : ""}</li>`)}</ul>
-            ${applying ? html`<p>To finish the change, run <code>ssoctl app apply</code>.</p>` : ""}</div>`
+            ${applying ? html`<p>To finish the change, run <code>ssoctl app apply</code>.</p>` : html`<p>Nothing of this is applied before what can't be done is put back in its file.</p>`}</div>`
         : ""
     }
     ${card(
@@ -290,5 +290,5 @@ export const activityPage = (
         ${events.length === 0 ? none("Nothing here.") : ""}
       </section>
       ${older ? html`<p><a href="${at(app, "activity")}?${new URLSearchParams({ view, before: older })}">Older events</a></p>` : ""}
-      <p>Sign-ins and changes of people and groups are in the <a href="/audit">audit log</a>.</p>`,
+      <p>Sign-ins and changes of people and groups are in the <a href="/audit">audit log</a>, and so are refusals without a known resource.</p>`,
   );

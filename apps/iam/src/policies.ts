@@ -11,6 +11,8 @@ export interface PolicyReport extends PolicyFiles {
   startedAt: Date;
   /** When the policy service last answered with this revision. Null if it has not since the start. */
   answeredAt: Date | null;
+  /** When it last gave none. */
+  failedAt?: Date | null;
   /** For the hours and days in rules. */
   timeZone: string;
   /** What signal sources supply here, such as "country.code". */

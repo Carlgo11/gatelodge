@@ -118,6 +118,7 @@ if (config.portal) {
             ...expected,
             startedAt,
             answeredAt: noticed.answeredAt(),
+            failedAt: noticed.failedAt(),
             timeZone: config.timeZone,
             signals: sources.flatMap(({ name, attributes }) =>
               Object.keys(attributes).map((attribute) => `${name}.${attribute}`),

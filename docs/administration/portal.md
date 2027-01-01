@@ -29,14 +29,14 @@ Two pages on the login host are for everyone. Their menu offers *Administration*
 
 ## What the overview says
 
-- **Needs attention** holds only what this service knows to be wrong: too few passkeys of your own, wrong policy files or a policy service that doesn't answer, kinds of access without a policy, sign-outs that could not be delivered, and applications that differ from their files or have none. If it is empty, it says that other things are not checked.
+- **Needs attention** holds only what this service knows to be wrong: too few passkeys of your own, wrong policy files or a policy service whose last answer failed, kinds of access without a policy, sign-outs that could not be delivered, and applications that differ from their files, have none, or are marked as removed without `ssoctl app remove`. If it is empty, it says that other things are not checked.
 - **Applications are compared** with the files the service read when it started. After an upgrade, `ssoctl app apply` ends a difference.
 - **Latest changes** looks at the last 5,000 entries of the audit log. Many access decisions can push a change out. The audit log still has it.
 - **Not checked here**: certificates, versions, running services and backups. `ssoctl status` tells about the first three.
 
 ### The first steps
 
-They follow from facts: a second passkey, a connected application, a group with access to one, another person who is set up, and a sign-in to an application. They disappear when all but the spare passkey is done. *Hide these steps* puts a cookie into this browser and changes nothing else. What needs attention stays visible.
+They follow from facts: a second passkey, a connected application, a group with access to one, another person who is set up, and a sign-in to an application. What was done once counts, also if it is over. They disappear when all but the spare passkey is done. *Hide these steps* puts a cookie into this browser and changes nothing else. What needs attention stays visible.
 
 ## How a change is made
 

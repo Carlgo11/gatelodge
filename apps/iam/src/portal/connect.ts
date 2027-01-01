@@ -64,7 +64,7 @@ const FIELDS: Record<string, keyof Answers> = {
 const TEXTS: Partial<Record<keyof Answers, string>> = {
   name: "Give it a name of at most 200 characters.",
   clientId:
-    "Use small letters, digits and hyphens, at most 63, and begin with a letter or digit. Another application or a part of this service may have it already.",
+    "Use small letters, digits and hyphens, at most 63, and begin and end with a letter or digit. Another application or a part of this service may have it already.",
 };
 /** The same checks as of a deployment, with this application beside those that are there. */
 export function problemsWith(config: Config, answers: Answers, taken: boolean): Problems {
@@ -89,6 +89,8 @@ export function problemsWith(config: Config, answers: Answers, taken: boolean): 
         .replace("This duplicate", "This is a duplicate")
         .replace("This callback", "This is a callback");
   }
+  // The chart uses it in names that must not end so.
+  if (answers.clientId.endsWith("-") && TEXTS.clientId) problems.clientId = TEXTS.clientId;
   if (taken) problems.clientId = "This client ID is in use, or was once. Choose another one.";
   return problems;
 }

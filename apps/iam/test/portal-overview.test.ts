@@ -49,15 +49,28 @@ test("W3-2 each thing that is wrong is named, and then not nothing", async () =>
     ["Wiki is in no settings file", await shown({}, { named: [] })],
     [
       "New is not registered yet",
-      await shown({}, { differences: [{ clientId: "new", name: "New", isNew: true }] }),
+      await shown({}, { differences: [{ clientId: "new", name: "New", kind: "new" }] }),
     ],
     [
       "Wiki differs from its settings file",
-      await shown({}, { differences: [{ clientId: "wiki", name: "Wiki", isNew: false }] }),
+      await shown({}, { differences: [{ clientId: "wiki", name: "Wiki", kind: "apply" }] }),
+    ],
+    [
+      "ssoctl app remove wiki",
+      await shown({}, { differences: [{ clientId: "wiki", name: "Wiki", kind: "unfinished" }] }),
+    ],
+    [
+      "The policy service did not answer last time",
+      await shown({}, {}, report({ failedAt: new Date("2026-01-02T05:07:00Z") })),
     ],
     ["The policy service has not answered", await shown({}, {}, report({ answeredAt: null }))],
     ["Some kinds of access have no policy", await shown({}, {}, report({ uncovered: ["x"] }))],
   ];
+  // In no file is a difference too.
+  expect(await shown({}, { named: [] })).toContain("Compared with their files 1 differ");
+  expect(await shown({}, {}, report({ failedAt: new Date("2026-01-02T05:05:00Z") }))).toContain(
+    CALM,
+  );
   for (const [says, text] of wrong) {
     expect(text).toContain(says);
     expect(text, says).not.toContain(CALM);
