@@ -1,0 +1,15 @@
+name: Groups with the same conditions
+principals:
+  half:
+    id: half
+    roles: ["user"]
+    attr: { first: true, second: false }
+resources:
+  strict: { id: "1", kind: strict }
+  lax: { id: "2", kind: lax }
+tests:
+  - name: One of two conditions is met
+    input: { principals: [half], resources: [strict, lax], actions: [open] }
+    expected:
+      - { principal: half, resource: strict, actions: { open: EFFECT_DENY } }
+      - { principal: half, resource: lax, actions: { open: EFFECT_ALLOW } }

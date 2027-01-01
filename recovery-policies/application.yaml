@@ -1,0 +1,12 @@
+# For when the active policies lock everyone out. Owners can open the portal, and nothing else opens.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: recovery_1_7601dab5e82fb3fc6246517e9dc2ea2f0675b11401b7faf54e75c44131c6e0c0
+  resource: application
+  rules:
+    - actions: ["open"]
+      effect: EFFECT_ALLOW
+      roles: ["authenticated"]
+      condition:
+        match:
+          expr: '"open" in request.principal.attr.actionsHere && request.resource.attr.application == "admin"'

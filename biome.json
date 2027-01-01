@@ -1,0 +1,12 @@
+{
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      "!**/*.md",
+      "!deploy/helm/gatelodge/templates",
+      "!deploy/evaluate/compose.yml"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 }
+}

@@ -1,0 +1,26 @@
+Gatelodge is not ready to protect real accounts yet.
+{{ if .Release.IsInstall }}
+Next, register the portal and make the first owner:
+
+  kubectl -n {{ .Release.Namespace }} create job sso-operator --from=cronjob/{{ include "sso.name" (list . "operator") }}
+  kubectl -n {{ .Release.Namespace }} wait --for=jsonpath='{.status.ready}'=1 job/sso-operator
+  kubectl -n {{ .Release.Namespace }} exec -it job/sso-operator -- bun apps/iam/src/operator.ts register-applications
+  kubectl -n {{ .Release.Namespace }} exec -it job/sso-operator -- bun apps/iam/src/operator.ts init
+  kubectl -n {{ .Release.Namespace }} delete job sso-operator
+
+With ssoctl, `ssoctl app apply` and `ssoctl owner init` do the same.
+
+Then open https://{{ .Values.hosts.login }}/enroll and sign in at https://{{ .Values.hosts.admin }}
+{{ else }}
+If you changed the applications, run `ssoctl app apply`, or the operator command apply-applications.
+{{ end }}
+{{ if and .Values.branding.logo (include "sso.emergency" .) -}}
+The logo is left out while policies.recovery or stopped is set.
+{{ end }}
+{{ if .Values.certificates.renewal.restart -}}
+Renewed certificates are used without your help. The log says if one cannot be used.
+{{- else -}}
+nginx uses renewed certificates by itself. The login service and the worker do not, so restart them:
+
+  kubectl -n {{ .Release.Namespace }} rollout restart deployment/{{ .Release.Name }}-iam deployment/{{ .Release.Name }}-worker
+{{- end }} See docs/operations/certificates.md.

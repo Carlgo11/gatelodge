@@ -1,0 +1,1222 @@
+# Gatelodge, evaluation site. For trying it out with made-up people only.
+# Never use it for real accounts. This is an early version. It is not independently
+# audited and not ready for production.
+#
+# This copy names images that are built from a checkout. To try the site, take the file of a release.
+# Made by scripts/build-evaluation.ts. Do not edit it.
+name: sso-evaluation
+services:
+  setup:
+    entrypoint: [/repo/deploy/evaluate/setup.sh]
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    tmpfs: [/site]
+    configs:
+      - source: dev-generate-sh
+        target: /repo/deploy/dev/generate.sh
+        mode: 0555
+      - source: dev-certificates-sh
+        target: /repo/deploy/dev/certificates.sh
+        mode: 0555
+      - source: evaluate-setup-sh
+        target: /repo/deploy/evaluate/setup.sh
+        mode: 0555
+      - source: helm-gatelodge-files-cerbos-yaml
+        target: /repo/deploy/helm/gatelodge/files/cerbos.yaml
+      - source: policies-application-yaml
+        target: /repo/policies/application.yaml
+      - source: policies-application-test-yaml
+        target: /repo/policies/application_test.yaml
+      - source: policies-project-yaml
+        target: /repo/policies/project.yaml
+      - source: policies-project-test-yaml
+        target: /repo/policies/project_test.yaml
+      - source: notice
+        target: /repo/notice
+      - source: files
+        target: /repo/files
+    environment:
+      ISSUED_WITH: c4c96a69f84368ed
+      DAYS: "30"
+    volumes:
+      - postgres-files:/volumes/postgres-files:nocopy
+      - iam-migrate-files:/volumes/iam-migrate-files:nocopy
+      - iam-files:/volumes/iam-files:nocopy
+      - iam-proxy-files:/volumes/iam-proxy-files:nocopy
+      - operator-files:/volumes/operator-files:nocopy
+      - worker-files:/volumes/worker-files:nocopy
+      - provision-files:/volumes/provision-files:nocopy
+      - hydra-migrate-files:/volumes/hydra-migrate-files:nocopy
+      - hydra-admin-proxy-files:/volumes/hydra-admin-proxy-files:nocopy
+      - policies-files:/volumes/policies-files:nocopy
+      - cerbos-files:/volumes/cerbos-files:nocopy
+      - pdp-proxy-files:/volumes/pdp-proxy-files:nocopy
+      - edge-files:/volumes/edge-files:nocopy
+      - demo-files:/volumes/demo-files:nocopy
+      - other-files:/volumes/other-files:nocopy
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+  postgres:
+    stop_grace_period: "30s"
+    security_opt: [no-new-privileges:true]
+    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    command: [postgres, "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/sso/postgres
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes: ["postgres-files:/run/secrets/sso:ro,nocopy", database:/var/lib/postgresql]
+    networks: [iam-db, hydra-db]
+    healthcheck:
+      test: [CMD, pg_isready, "-h", "127.0.0.1", "-U", postgres]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    configs:
+      - source: dev-postgres-init-sh
+        target: /docker-entrypoint-initdb.d/init.sh
+        mode: 0555
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    attach: false
+  iam-migrate:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    environment:
+      MIGRATE_DB_HOST: postgres
+      MIGRATE_DB_TLS: local-plaintext
+      MIGRATE_DB_PASSWORD_FILE: /run/secrets/db
+    volumes: ["iam-migrate-files:/run/secrets:ro,nocopy"]
+    networks: [iam-db]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    entrypoint: [bun, /app/apps/iam/src/migrate.ts, /app/migrations/iam]
+    attach: false
+  iam:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    read_only: true
+    cap_drop: [ALL]
+    environment: { SSO_CONFIG: /run/sso/iam.json }
+    volumes: ["iam-files:/run/sso:ro,nocopy"]
+    networks:
+      iam-db: {}
+      pdp: {}
+      iam-front: { aliases: [iam.internal] }
+      hydra-admin: {}
+      iam-checks: { aliases: [iam.internal] }
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      iam-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, bun, "-e", "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    entrypoint: [bun, /app/apps/iam/src/main.ts]
+    attach: false
+  iam-proxy:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    network_mode: service:iam
+    volumes: ["iam-proxy-files:/etc/tls:ro,nocopy"]
+    healthcheck:
+      test: [CMD, curl, "-fsS", http://127.0.0.1:3000/health]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    configs:
+      - source: helm-gatelodge-files-nginx-iam-conf
+        target: /etc/nginx/conf.d/default.conf
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    attach: false
+  operator:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    profiles: [offline]
+    entrypoint: [bun, /app/apps/iam/src/operator.ts]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_OPERATOR_PASSWORD_FILE: /run/sso/operator-password
+      SSO_APPLICATIONS: /run/sso/applications.json
+    volumes: ["operator-files:/run/sso:ro,nocopy"]
+    networks: [iam-db]
+    logging: { driver: none }
+    attach: false
+  worker:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    read_only: true
+    cap_drop: [ALL]
+    restart: on-failure
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_WORKER_PASSWORD_FILE: /run/sso/worker-password
+      SSO_WORKER_CERTIFICATE: /run/sso/worker.pem
+      SSO_WORKER_KEY: /run/sso/worker.key
+    volumes: ["worker-files:/run/sso:ro,nocopy"]
+    networks: [iam-db, hydra-admin]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      iam-migrate: { condition: service_completed_successfully }
+    entrypoint: [bun, /app/apps/iam/src/worker.ts]
+    attach: false
+  provision:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    entrypoint: [bun, /app/apps/iam/src/provision.ts]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_PROVISIONER_CERTIFICATE: /run/sso/provisioner.pem
+      SSO_PROVISIONER_KEY: /run/sso/provisioner.key
+      SSO_CLIENT_SECRETS: /run/sso/clients
+    volumes: ["provision-files:/run/sso:ro,nocopy"]
+    networks: [hydra-admin]
+    depends_on:
+      hydra-admin-proxy: { condition: service_healthy }
+    attach: false
+  hydra-migrate:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    command: [migrate, sql, up, "--read-from-env", "--yes", "--config", /etc/hydra/hydra.yml]
+    volumes: ["hydra-migrate-files:/etc/hydra:ro,nocopy"]
+    networks: [hydra-db]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    attach: false
+  hydra:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+    command: [serve, all, "--config", /etc/hydra/hydra.yml]
+    volumes: ["hydra-migrate-files:/etc/hydra:ro,nocopy"]
+    networks:
+      hydra-db: {}
+      issuer: { aliases: [hydra-public.internal] }
+      hydra-admin: { aliases: [hydra-admin.internal] }
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      hydra-migrate: { condition: service_completed_successfully }
+    attach: false
+  hydra-admin-proxy:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    network_mode: service:hydra
+    volumes: ["hydra-admin-proxy-files:/etc/tls:ro,nocopy"]
+    healthcheck:
+      test: [CMD, curl, "-fsS", http://127.0.0.1:4445/health/ready]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    configs:
+      - source: helm-gatelodge-files-nginx-hydra-admin-conf
+        target: /etc/nginx/conf.d/default.conf
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    attach: false
+  policies:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    user: "0:0"
+    entrypoint:
+      - bun
+      - /app/apps/iam/src/policy-tool.ts
+      - copy
+      - /run/sso/policies
+      - /checked
+      - r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+      - /run/sso/applications.json
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: none
+    volumes: [checked-policies:/checked, "policies-files:/run/sso:ro,nocopy"]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    attach: false
+  cerbos:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
+    user: "65532:65532"
+    command: [server, "--config=/etc/cerbos/cerbos.yaml"]
+    read_only: true
+    cap_drop: [ALL]
+    volumes: [checked-policies:/policies:ro, "cerbos-files:/etc/cerbos:ro,nocopy"]
+    networks:
+      pdp: { aliases: [pdp.internal] }
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      policies: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, /cerbos, healthcheck]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    attach: false
+  pdp-proxy:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    network_mode: service:cerbos
+    volumes: ["pdp-proxy-files:/etc/tls:ro,nocopy"]
+    healthcheck:
+      test: [CMD, curl, "-fsS", http://127.0.0.1:3592/_cerbos/health]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    configs:
+      - source: helm-gatelodge-files-nginx-pdp-conf
+        target: /etc/nginx/conf.d/default.conf
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    attach: false
+  edge:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    volumes: ["edge-files:/etc/tls:ro,nocopy"]
+    networks:
+      issuer: {}
+      iam-front: {}
+      apps:
+        aliases:
+          - issuer.sso.localhost
+          - id.sso.localhost
+          - admin.sso.localhost
+          - demo.sso.localhost
+          - other.sso.localhost
+      demo-front: {}
+      local-edge: {}
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      hydra-admin-proxy: { condition: service_healthy }
+      pdp-proxy: { condition: service_healthy }
+      iam-proxy: { condition: service_healthy }
+      register: { condition: service_completed_successfully }
+      provision: { condition: service_completed_successfully }
+    ports: ["127.0.0.1:443:443"]
+    configs:
+      - source: dev-nginx-edge-conf
+        target: /etc/nginx/conf.d/default.conf
+      - source: dev-nginx-edge-iam-conf
+        target: /etc/nginx/conf.d/iam.conf
+      - source: helm-gatelodge-files-nginx-discovery-conf
+        target: /etc/nginx/discovery.conf
+      - source: dev-nginx-edge-demo-conf
+        target: /etc/nginx/conf.d/demo.conf
+    attach: false
+  demo:
+    healthcheck:
+      test: [CMD, bun, "-e", "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    environment:
+      DEMO_CONFIG: /run/demo/config.json
+      NODE_EXTRA_CA_CERTS: /run/demo/public-ca.pem
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    image: gatelodge-demo:local
+    volumes: ["demo-files:/run/demo:ro,nocopy"]
+    networks:
+      apps: {}
+      iam-checks: {}
+      demo-front: { aliases: [demo-app] }
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    entrypoint: [bun, /app/apps/demo/src/main.ts]
+    attach: false
+  other:
+    healthcheck:
+      test: [CMD, bun, "-e", "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]
+      interval: "30s"
+      start_period: "120s"
+      start_interval: "1s"
+    environment:
+      DEMO_CONFIG: /run/demo/config.json
+      NODE_EXTRA_CA_CERTS: /run/demo/public-ca.pem
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    read_only: true
+    image: gatelodge-demo:local
+    volumes: ["other-files:/run/demo:ro,nocopy"]
+    networks:
+      apps: {}
+      iam-checks: {}
+      demo-front: { aliases: [other-app] }
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    entrypoint: [bun, /app/apps/demo/src/main.ts]
+    attach: false
+  register:
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    image: gatelodge:local
+    entrypoint: [bun, /app/apps/iam/src/operator.ts]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_OPERATOR_PASSWORD_FILE: /run/sso/operator-password
+      SSO_APPLICATIONS: /run/sso/applications.json
+    volumes: ["operator-files:/run/sso:ro,nocopy"]
+    networks: [iam-db]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+      iam-migrate: { condition: service_completed_successfully }
+    command: [register-applications]
+    attach: false
+  relay-demo:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: "2s"
+    user: nginx
+    network_mode: service:demo
+    configs:
+      - source: relay
+        target: /etc/nginx/nginx.conf
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    attach: false
+  relay-other:
+    configs:
+      - source: relay
+        target: /etc/nginx/nginx.conf
+    network_mode: service:other
+    user: nginx
+    stop_grace_period: "2s"
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+    attach: false
+  ready:
+    entrypoint: [cat, /welcome.txt]
+    user: nginx
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    configs:
+      - source: welcome
+        target: /welcome.txt
+    depends_on:
+      edge: { condition: service_started }
+      worker: { condition: service_started }
+      demo: { condition: service_healthy }
+      other: { condition: service_healthy }
+      relay-demo: { condition: service_started }
+      relay-other: { condition: service_started }
+    image: nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+networks:
+  apps: { internal: true }
+  issuer: { internal: true }
+  iam-front: { internal: true }
+  iam-checks: { internal: true }
+  hydra-admin: { internal: true }
+  pdp: { internal: true }
+  iam-db: { internal: true }
+  hydra-db: { internal: true }
+  demo-front: { internal: true }
+  local-edge:
+    driver_opts: { com.docker.network.bridge.enable_ip_masquerade: "false" }
+volumes:
+  checked-policies: {}
+  database: {}
+  postgres-files: {}
+  iam-migrate-files: {}
+  iam-files: {}
+  iam-proxy-files: {}
+  operator-files: {}
+  worker-files: {}
+  provision-files: {}
+  hydra-migrate-files: {}
+  hydra-admin-proxy-files: {}
+  policies-files: {}
+  cerbos-files: {}
+  pdp-proxy-files: {}
+  edge-files: {}
+  demo-files: {}
+  other-files: {}
+configs:
+  dev-postgres-init-sh:
+    content: |
+      #!/usr/bin/env bash
+      # Roles and databases only. Tables belong to migrations.
+      set -euo pipefail
+      s=/run/secrets/sso
+      psql -v ON_ERROR_STOP=1 -U postgres \
+        -v migrate="$$(cat $$s/iam-migrate)" -v runtime="$$(cat $$s/iam-runtime)" \
+        -v operator="$$(cat $$s/iam-operator)" -v worker="$$(cat $$s/iam-worker)" -v hydra="$$(cat $$s/hydra)" <<'SQL'
+      CREATE ROLE iam_migrate LOGIN PASSWORD :'migrate';
+      CREATE ROLE iam_runtime LOGIN PASSWORD :'runtime';
+      CREATE ROLE iam_operator LOGIN PASSWORD :'operator';
+      CREATE ROLE iam_worker LOGIN PASSWORD :'worker';
+      CREATE ROLE hydra LOGIN PASSWORD :'hydra';
+      CREATE DATABASE iam OWNER iam_migrate;
+      CREATE DATABASE hydra OWNER hydra;
+      REVOKE ALL ON DATABASE iam, hydra, postgres, template1 FROM PUBLIC;
+      GRANT CONNECT ON DATABASE iam TO iam_runtime, iam_operator, iam_worker;
+      SQL
+  helm-gatelodge-files-nginx-iam-conf:
+    content: |
+      # Whose certificate it is. The service decides which applications it knows.
+      map $$ssl_client_s_dn $$service {
+        default "";
+        "~^CN=(?<name>[a-z0-9-]+)\z" $$name;
+      }
+      # The login service, for the browser-facing edge only. The edge states the visitor's address.
+      # A regex, because plain map strings ignore case.
+      map $$ssl_client_s_dn $$is_edge {
+        default 0;
+        "~^CN=edge\z" 1;
+      }
+      # Browser traffic.
+      server {
+        listen 8446 ssl;
+        server_name iam.internal;
+        access_log off;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_client_certificate /etc/tls/ca.pem;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.3;
+        client_max_body_size 64k;
+        location / {
+          if ($$is_edge = 0) { return 403; }
+          proxy_pass http://127.0.0.1:3000;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-Host "";
+          proxy_set_header X-Forwarded-For $$http_x_forwarded_for;
+        }
+      }
+      # Decisions for registered applications. A separate port here and in the service, so that nothing a
+      # browser sends can reach the header that names the caller.
+      server {
+        listen 8447 ssl;
+        server_name iam.internal;
+        access_log off;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_client_certificate /etc/tls/ca.pem;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.3;
+        client_max_body_size 16k;
+        location /internal/v1/ {
+          if ($$service = "") { return 403; }
+          proxy_pass http://127.0.0.1:3001;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Sso-Service $$service;
+          proxy_read_timeout 10s;
+        }
+        location / { return 404; }
+      }
+  helm-gatelodge-files-nginx-hydra-admin-conf:
+    content: |
+      # Regexes, because plain map strings ignore case.
+      map $$ssl_client_s_dn $$identity {
+        default "";
+        "~^CN=iam\z" iam;
+        "~^CN=edge\z" edge;
+        "~^CN=hydra-provisioner\z" provisioner;
+        "~^CN=revocation-worker\z" worker;
+      }
+      # Anchored with \z because $$ also matches before a trailing newline.
+      map "$$identity $$request_method $$uri" $$allowed {
+        default 0;
+        "~^iam GET /admin/oauth2/auth/requests/(login|consent)\z" 1;
+        "~^iam PUT /admin/oauth2/auth/requests/(login|consent)/(accept|reject)\z" 1;
+        "~^worker DELETE /admin/oauth2/auth/sessions/(login|consent)\z" 1;
+        "~^provisioner (GET|POST) /admin/clients\z" 1;
+        "~^provisioner (GET|PUT) /admin/clients/[A-Za-z0-9][A-Za-z0-9._-]*\z" 1;
+      }
+      # The public API over the private network. The edge applies its own allowlist to what browsers send.
+      # The login service exchanges the portal's code there and checks the answer. Nothing else.
+      # Matches the path as it was sent, because that is what this port forwards.
+      map "$$identity $$request_method $$request_uri" $$public_allowed {
+        default 0;
+        "~^edge " 1;
+        "~^iam GET /\.well-known/(openid-configuration|jwks\.json)\z" 1;
+        "~^iam POST /oauth2/token\z" 1;
+      }
+      log_format decision '$$identity $$request_method $$status';
+      server {
+        listen 8445 ssl;
+        server_name hydra-admin.internal;
+        access_log /dev/stdout decision;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_client_certificate /etc/tls/ca.pem;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.3;
+        client_max_body_size 64k;
+        location / {
+          if ($$allowed = 0) { return 403; }
+          # Forward the normalized path that was matched, never the raw one.
+          proxy_pass http://127.0.0.1:4445$$uri$$is_args$$args;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_read_timeout 10s;
+        }
+      }
+      server {
+        listen 8444 ssl;
+        server_name hydra-admin.internal;
+        access_log /dev/stdout decision;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_client_certificate /etc/tls/ca.pem;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.3;
+        client_max_body_size 64k;
+        location / {
+          if ($$public_allowed = 0) { return 403; }
+          proxy_pass http://127.0.0.1:4444;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-Proto https;
+        }
+      }
+  helm-gatelodge-files-nginx-pdp-conf:
+    content: |
+      map "$$ssl_client_s_dn $$request_method $$uri" $$allowed {
+        default 0;
+        "~^CN=iam POST /api/check/resources\z" 1;
+      }
+      log_format decision '$$ssl_client_s_dn $$request_method $$status';
+      server {
+        listen 8443 ssl;
+        server_name pdp.internal;
+        access_log /dev/stdout decision;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_client_certificate /etc/tls/ca.pem;
+        ssl_verify_client on;
+        ssl_protocols TLSv1.3;
+        client_max_body_size 64k;
+        location / {
+          if ($$allowed = 0) { return 403; }
+          proxy_pass http://127.0.0.1:3592$$uri;
+          proxy_read_timeout 5s;
+        }
+      }
+  dev-nginx-edge-conf:
+    content: |
+      # Query strings carry codes and challenges, so they are never logged.
+      log_format redacted '$$host $$request_method $$uri $$status';
+      server {
+        listen 443 ssl default_server;
+        ssl_reject_handshake on;
+        # A Host header that differs from the TLS name also lands here.
+        access_log off;
+        error_log /dev/stderr emerg;
+        return 421;
+      }
+      server {
+        listen 443 ssl;
+        server_name issuer.sso.localhost;
+        access_log /dev/stdout redacted;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        client_max_body_size 64k;
+        proxy_ssl_certificate /etc/tls/client.pem;
+        proxy_ssl_certificate_key /etc/tls/client.key;
+        proxy_ssl_trusted_certificate /etc/tls/service-ca.pem;
+        proxy_ssl_verify on;
+        proxy_ssl_name hydra-admin.internal;
+        proxy_ssl_protocols TLSv1.3;
+        proxy_set_header Host $$host;
+        proxy_set_header X-Forwarded-Host $$host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $$remote_addr;
+        # Hydra gets the path that was matched, however the visitor wrote it.
+        location = /oauth2/auth { proxy_pass https://hydra-public.internal:8444/oauth2/auth; }
+        location = /oauth2/token { proxy_pass https://hydra-public.internal:8444/oauth2/token; }
+        location = /.well-known/jwks.json { proxy_pass https://hydra-public.internal:8444/.well-known/jwks.json; }
+        include /etc/nginx/discovery.conf;
+        location / { return 404; }
+      }
+  dev-nginx-edge-iam-conf:
+    content: |
+      server {
+        listen 443 ssl;
+        server_name id.sso.localhost admin.sso.localhost;
+        access_log /dev/stdout redacted;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        client_max_body_size 64k;
+        proxy_ssl_certificate /etc/tls/client.pem;
+        proxy_ssl_certificate_key /etc/tls/client.key;
+        proxy_ssl_trusted_certificate /etc/tls/service-ca.pem;
+        proxy_ssl_verify on;
+        proxy_ssl_name iam.internal;
+        proxy_ssl_server_name on;
+        proxy_ssl_protocols TLSv1.3;
+        location = /health { return 404; }
+        location / {
+          proxy_pass https://iam.internal:8446;
+          proxy_set_header Host $$host;
+          proxy_set_header X-Forwarded-Host "";
+          proxy_set_header X-Forwarded-For $$remote_addr;
+        }
+      }
+  helm-gatelodge-files-nginx-discovery-conf:
+    content: |
+      # What the issuer offers here. Its own description also names what this edge does not open and what the
+      # login service refuses, and applications then try to use it. $$server_name is the configured name.
+      location = /.well-known/openid-configuration {
+        default_type application/json;
+        return 200 '{
+          "issuer": "https://$$server_name",
+          "authorization_endpoint": "https://$$server_name/oauth2/auth",
+          "token_endpoint": "https://$$server_name/oauth2/token",
+          "jwks_uri": "https://$$server_name/.well-known/jwks.json",
+          "scopes_supported": ["openid"],
+          "response_types_supported": ["code"],
+          "response_modes_supported": ["query"],
+          "grant_types_supported": ["authorization_code"],
+          "subject_types_supported": ["public"],
+          "id_token_signing_alg_values_supported": ["RS256"],
+          "token_endpoint_auth_methods_supported": ["client_secret_basic"],
+          "code_challenge_methods_supported": ["S256"],
+          "claims_supported": ["iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "urn:sso:session_ref"],
+          "claims_parameter_supported": false,
+          "request_parameter_supported": false,
+          "request_uri_parameter_supported": false
+        }';
+      }
+  dev-nginx-edge-demo-conf:
+    content: |
+      # The disposable demo applications. Plain HTTP stays on a network only the edge and they share.
+      map $$host $$application {
+        demo.sso.localhost demo;
+        other.sso.localhost other;
+      }
+      server {
+        listen 443 ssl;
+        server_name demo.sso.localhost other.sso.localhost;
+        # Resolved per request, so the edge starts without them.
+        resolver 127.0.0.11 valid=5s;
+        access_log /dev/stdout redacted;
+        error_log /dev/stderr emerg;
+        ssl_certificate /etc/tls/server.pem;
+        ssl_certificate_key /etc/tls/server.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        client_max_body_size 16k;
+        location = /health { return 404; }
+        location / {
+          proxy_pass http://$$application-app:3000;
+          proxy_set_header Host $$host;
+        }
+      }
+  dev-generate-sh:
+    content: |
+      #!/usr/bin/env bash
+      # Creates disposable secrets and certificates in the directory given as $$1. Never reuse them. The
+      # certificates are valid for $$2 days, or as long as certificates.sh makes them.
+      set -euo pipefail
+      here=$$(cd "$$(dirname "$${BASH_SOURCE[0]}")" && pwd)
+      out=$${1:?usage: generate.sh <empty output directory> [days]}
+      umask 077
+      mkdir -p "$$out"
+      chmod 700 "$$out"
+      [ -z "$$(ls -A "$$out")" ] || { echo "refusing to write into a non-empty directory" >&2; exit 1; }
+      cd "$$out"
+      # Stays behind when this is interrupted.
+      touch unfinished
+      mkdir secrets clients
+
+      "$$here/certificates.sh" "$$PWD" $${2:+"$$2"}
+
+      for name in postgres iam-migrate iam-runtime iam-operator iam-worker hydra demo-client; do
+        printf %s "$$(openssl rand -hex 32)" >"secrets/$$name"
+      done
+      # Seals authenticator secrets. Losing it means that everyone sets up their app again.
+      openssl rand -base64 32 >secrets/password-key
+      for name in demo other admin; do
+        printf %s "$$(openssl rand -hex 32)" >"clients/$$name"
+      done
+
+      cat >hydra.yml <<YAML
+      dsn: postgres://hydra:$$(cat secrets/hydra)@postgres:5432/hydra?sslmode=disable
+      serve:
+        public:
+          port: 4444
+          host: 127.0.0.1
+        admin:
+          port: 4445
+          host: 127.0.0.1
+        cookies:
+          same_site_mode: Lax
+        tls:
+          allow_termination_from: [127.0.0.1/32]
+      urls:
+        self:
+          issuer: https://issuer.sso.localhost
+        login: https://id.sso.localhost/login
+        consent: https://id.sso.localhost/consent
+        logout: https://id.sso.localhost/logout
+        error: https://id.sso.localhost/error
+      secrets:
+        system: [$$(openssl rand -hex 32)]
+        cookie: [$$(openssl rand -hex 32)]
+      oidc:
+        dynamic_client_registration:
+          enabled: false
+      oauth2:
+        pkce:
+          enforced: true
+      strategies:
+        access_token: opaque
+      ttl:
+        login_consent_request: 10m
+        # Applications keep their own sessions, so tokens only need to survive the exchange.
+        auth_code: 1m
+        access_token: 5m
+        id_token: 5m
+      sqa:
+        opt_out: true
+      YAML
+      # The version written in the files, so that both sides expect the same.
+      policies=$$(sed -n "s/^  version: //p" "$$here/../../policies/application.yaml")
+      cat >iam.json <<JSON
+      {
+        "issuer": "https://issuer.sso.localhost",
+        "loginOrigin": "https://id.sso.localhost",
+        "adminOrigin": "https://admin.sso.localhost",
+        "rpId": "id.sso.localhost",
+        "trustedProxies": ["127.0.0.1"],
+        "trustRoots": ["/run/sso/service-ca.pem"],
+        "policyVersion": "$$policies",
+        "issuerAdmin": {
+          "origin": "https://hydra-admin.internal:8445",
+          "certificateFile": "/run/sso/iam.pem",
+          "keyFile": "/run/sso/iam.key"
+        },
+        "policyService": {
+          "origin": "https://pdp.internal:8443",
+          "certificateFile": "/run/sso/iam.pem",
+          "keyFile": "/run/sso/iam.key",
+          "policies": "/run/sso/policies",
+          "applications": "/run/sso/applications.json"
+        },
+        "database": {
+          "host": "postgres",
+          "port": 5432,
+          "name": "iam",
+          "user": "iam_runtime",
+          "passwordFile": "/run/sso/db-password",
+          "tls": { "mode": "local-plaintext" }
+        },
+        "passwords": { "keyFile": "/run/sso/password-key" },
+        "portal": {
+          "clientSecretFile": "/run/sso/portal-secret",
+          "issuerOrigin": "https://hydra-admin.internal:8444"
+        },
+        "clients": [
+          {
+            "clientId": "demo",
+            "serviceIdentity": "demo",
+            "callbacks": ["https://demo.sso.localhost/auth/callback"],
+            "confirmed": "https://demo.sso.localhost/confirmed",
+            "launch": "https://demo.sso.localhost/auth/login"
+          },
+          {
+            "clientId": "other",
+            "serviceIdentity": "other",
+            "callbacks": ["https://other.sso.localhost/auth/callback"],
+            "confirmed": "https://other.sso.localhost/confirmed",
+            "launch": "https://other.sso.localhost/auth/login"
+          }
+        ]
+      }
+      JSON
+      # Disposable resources. Their IDs are fixed so that the demo configuration can name them.
+      staging=d0000000-0000-4000-8000-000000000001
+      production=d0000000-0000-4000-8000-000000000002
+      elsewhere=d0000000-0000-4000-8000-000000000003
+      cat >applications.json <<JSON
+      [
+        {
+          "clientId": "admin",
+          "name": "Administration",
+          "policy": { "absoluteMinutes": 480, "idleMinutes": 30 },
+          "resources": [],
+          "actions": {}
+        },
+        {
+          "clientId": "demo",
+          "name": "Demo",
+          "policy": { "absoluteMinutes": 480, "idleMinutes": 60, "methods": ["passkey", "password"] },
+          "resources": [
+            { "id": "$$staging", "kind": "project", "key": "staging", "label": "Staging" },
+            { "id": "$$production", "kind": "project", "key": "production", "label": "Production" }
+          ],
+          "actions": { "project": ["read", "deploy"] }
+        },
+        {
+          "clientId": "other",
+          "name": "Other",
+          "policy": { "absoluteMinutes": 60, "idleMinutes": 15 },
+          "resources": [{ "id": "$$elsewhere", "kind": "project", "key": "elsewhere", "label": "Elsewhere" }],
+          "actions": { "project": ["read", "deploy"] }
+        }
+      ]
+      JSON
+      relying_party() { # client name projects
+        cat >"$$1.json" <<JSON
+      {
+        "name": "$$2",
+        "origin": "https://$$1.sso.localhost",
+        "issuer": "https://issuer.sso.localhost",
+        "clientId": "$$1",
+        "clientSecretFile": "/run/demo/client-secret",
+        "projects": $$3,
+        "confirm": "https://id.sso.localhost/confirm",
+        "iam": {
+          "origin": "https://iam.internal:8447",
+          "caFile": "/run/demo/service-ca.pem",
+          "certificateFile": "/run/demo/client.pem",
+          "keyFile": "/run/demo/client.key"
+        }
+      }
+      JSON
+      }
+      relying_party demo Demo "{ \"staging\": \"$$staging\", \"production\": \"$$production\" }"
+      relying_party other Other "{ \"elsewhere\": \"$$elsewhere\" }"
+      # Containers read these as other users. The 0700 parent directory keeps host users out.
+      chmod -R a+rX secrets clients hydra.yml ./*.json
+      rm unfinished
+  dev-certificates-sh:
+    content: |
+      #!/usr/bin/env bash
+      # Creates two disposable CAs and every certificate in public/ and service/ of the directory $$1, valid
+      # for $$2 days. The keys of the CAs are deleted, so a renewal replaces everything.
+      set -euo pipefail
+      cd "$${1:?usage: certificates.sh <directory> [days]}"
+      days=$${2:-7}
+      umask 077
+      mkdir public service ca-keys
+
+      ca() { # name subject [extra openssl arguments]
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days "$$days" -subj "/CN=$$2" \
+          -addext basicConstraints=critical,CA:true -addext keyUsage=critical,keyCertSign,cRLSign \
+          "$${@:3}" -keyout "ca-keys/$$1.key" -out "$$1/ca.pem" 2>/dev/null
+      }
+      leaf() { # ca name usage san
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$$2" \
+          -keyout "$$1/$$2.key" -out "$$2.csr" 2>/dev/null
+        openssl x509 -req -in "$$2.csr" -CA "$$1/ca.pem" -CAkey "ca-keys/$$1.key" -days "$$days" -out "$$1/$$2.pem" \
+          -extfile <(printf 'basicConstraints=critical,CA:false\nextendedKeyUsage=%s\nsubjectAltName=%s\n' "$$3" "$$4") 2>/dev/null
+        rm "$$2.csr"
+      }
+
+      # Browsers trust the public CA. Workloads authenticate each other with the service CA.
+      # A browser that trusts the public one accepts it for these names and no others.
+      ca public "Gatelodge evaluation CA" -addext "nameConstraints=critical,permitted;DNS:sso.localhost,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
+      ca service "Disposable service test CA"
+      leaf public edge serverAuth "DNS:issuer.sso.localhost,DNS:id.sso.localhost,DNS:admin.sso.localhost,DNS:demo.sso.localhost,DNS:other.sso.localhost"
+      leaf service hydra-admin serverAuth DNS:hydra-admin.internal
+      leaf service pdp serverAuth DNS:pdp.internal
+      leaf service iam-server serverAuth DNS:iam.internal
+      for identity in iam edge hydra-provisioner revocation-worker demo other; do
+        leaf service "$$identity" clientAuth "URI:urn:sso:workload:$$identity"
+      done
+
+      # Containers read these as other users. The 0700 parent directory keeps host users out.
+      rm -r ca-keys
+      chmod -R a+rX public service
+  evaluate-setup-sh:
+    content: |
+      #!/usr/bin/env bash
+      # Makes the secrets and certificates of the evaluation site once, and puts each into the volumes of
+      # the services that need it. A later start finds them and changes nothing.
+      set -euo pipefail
+      cat /repo/notice
+      refuse() {
+        printf '\n%s\nRemove the site with its data, and start it again: docker compose down -v\n' "$$1"
+        exit 1
+      }
+      cd /volumes
+      found=$$(cat ./*/.issued-with 2>/dev/null || true)
+      if [ -n "$$found" ]; then
+        for volume in *; do
+          [ "$$(cat "$$volume/.issued-with" 2>/dev/null)" = "$$ISSUED_WITH" ] ||
+            refuse "This site was made with another version of the file, or its setup did not finish."
+        done
+        openssl x509 -checkend 86400 -noout -in edge-files/server.pem >/dev/null ||
+          refuse "The certificates of this site have expired, or will within a day."
+        printf '\nThis site was set up before. Its data is still there.\n'
+        exit 0
+      fi
+
+      # In memory. The keys of the two certificate authorities are deleted here and never reach a volume.
+      /repo/deploy/dev/generate.sh /site/new "$$DAYS"
+      umask 022
+      while read -r volume from to; do
+        rm -rf "$${volume:?}/$$to"
+        cp -r "$${from/#\/site\///site/new/}" "$$volume/$$to"
+      done </repo/files
+      for volume in *; do echo "$$ISSUED_WITH" >"$$volume/.issued-with"; done
+      printf '\nMade new secrets and certificates. Starting the services takes a moment.\n'
+  helm-gatelodge-files-cerbos-yaml:
+    content: |
+      server:
+        httpListenAddr: 127.0.0.1:3592
+        grpcListenAddr: 127.0.0.1:3593
+      storage:
+        driver: disk
+        disk:
+          directory: /policies
+          watchForChanges: false
+      telemetry:
+        disabled: true
+  policies-application-yaml:
+    content: |
+      apiVersion: api.cerbos.dev/v1
+      resourcePolicy:
+        version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+        resource: application
+        rules:
+          - actions: ["open"]
+            effect: EFFECT_ALLOW
+            roles: ["authenticated"]
+            condition:
+              match:
+                expr: '"open" in request.principal.attr.actionsHere'
+  policies-application-test-yaml:
+    content: |
+      name: application
+      principals:
+        admitted:
+          { id: admitted, roles: [authenticated], attr: { actionsHere: [open], boundProof: false } }
+        proofOnly: { id: proofOnly, roles: [authenticated], attr: { actionsHere: [], boundProof: true } }
+        noFacts: { id: noFacts, roles: [authenticated] }
+        otherRole: { id: otherRole, roles: [owner], attr: { actionsHere: [open], boundProof: true } }
+      resources:
+        demo:
+          {
+            id: demo,
+            kind: application,
+            policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+          }
+      tests:
+        - name: admission needs the exact fact
+          input:
+            principals: [admitted, proofOnly, noFacts, otherRole]
+            resources: [demo]
+            actions: [open, read]
+          expected:
+            - { principal: admitted, resource: demo, actions: { open: EFFECT_ALLOW, read: EFFECT_DENY } }
+            - { principal: proofOnly, resource: demo, actions: { open: EFFECT_DENY, read: EFFECT_DENY } }
+            - { principal: noFacts, resource: demo, actions: { open: EFFECT_DENY, read: EFFECT_DENY } }
+            - { principal: otherRole, resource: demo, actions: { open: EFFECT_DENY, read: EFFECT_DENY } }
+  policies-project-yaml:
+    content: |
+      # After a change, pack the files again. See docs/AUTHORIZATION.md.
+      apiVersion: api.cerbos.dev/v1
+      resourcePolicy:
+        version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+        resource: project
+        rules:
+          - actions: ["read"]
+            effect: EFFECT_ALLOW
+            roles: ["authenticated"]
+            condition:
+              match:
+                expr: '"read" in request.principal.attr.actionsHere'
+          - actions: ["deploy"]
+            effect: EFFECT_ALLOW
+            roles: ["authenticated"]
+            condition:
+              match:
+                expr: '"deploy" in request.principal.attr.actionsHere && request.principal.attr.boundProof == true'
+  policies-project-test-yaml:
+    content: |
+      name: project
+      principals:
+        reader: { id: reader, roles: [authenticated], attr: { actionsHere: [read], boundProof: true } }
+        staleDeployer:
+          {
+            id: staleDeployer,
+            roles: [authenticated],
+            attr: { actionsHere: [read, deploy], boundProof: false },
+          }
+        deployer:
+          {
+            id: deployer,
+            roles: [authenticated],
+            attr: { actionsHere: [read, deploy], boundProof: true },
+          }
+        noFacts: { id: noFacts, roles: [authenticated] }
+        otherRole:
+          { id: otherRole, roles: [owner], attr: { actionsHere: [read, deploy], boundProof: true } }
+      resources:
+        staging:
+          {
+            id: staging,
+            kind: project,
+            policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+          }
+      tests:
+        - name: exact actions with current evidence
+          input:
+            principals: [reader, staleDeployer, deployer, noFacts, otherRole]
+            resources: [staging]
+            actions: [read, deploy, delete]
+          expected:
+            - {
+                principal: reader,
+                resource: staging,
+                actions: { read: EFFECT_ALLOW, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+              }
+            - {
+                principal: staleDeployer,
+                resource: staging,
+                actions: { read: EFFECT_ALLOW, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+              }
+            - {
+                principal: deployer,
+                resource: staging,
+                actions: { read: EFFECT_ALLOW, deploy: EFFECT_ALLOW, delete: EFFECT_DENY },
+              }
+            - {
+                principal: noFacts,
+                resource: staging,
+                actions: { read: EFFECT_DENY, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+              }
+            - {
+                principal: otherRole,
+                resource: staging,
+                actions: { read: EFFECT_DENY, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+              }
+  notice:
+    content: |
+      Gatelodge, evaluation site. For trying it out with made-up people only.
+      Never use it for real accounts. This is an early version. It is not independently
+      audited and not ready for production.
+  files:
+    content: |
+      postgres-files /site/secrets/iam-migrate iam-migrate
+      postgres-files /site/secrets/iam-runtime iam-runtime
+      postgres-files /site/secrets/iam-operator iam-operator
+      postgres-files /site/secrets/iam-worker iam-worker
+      postgres-files /site/secrets/hydra hydra
+      postgres-files /site/secrets/postgres postgres
+      iam-migrate-files /site/secrets/iam-migrate db
+      iam-files /site/iam.json iam.json
+      iam-files /site/service/ca.pem service-ca.pem
+      iam-files /site/secrets/iam-runtime db-password
+      iam-files /site/secrets/password-key password-key
+      iam-files /site/service/iam.pem iam.pem
+      iam-files /site/service/iam.key iam.key
+      iam-files /site/clients/admin portal-secret
+      iam-files /site/applications.json applications.json
+      iam-files /repo/policies policies
+      iam-proxy-files /site/service/ca.pem ca.pem
+      iam-proxy-files /site/service/iam-server.pem server.pem
+      iam-proxy-files /site/service/iam-server.key server.key
+      operator-files /site/iam.json iam.json
+      operator-files /site/service/ca.pem service-ca.pem
+      operator-files /site/secrets/iam-operator operator-password
+      operator-files /site/applications.json applications.json
+      worker-files /site/iam.json iam.json
+      worker-files /site/service/ca.pem service-ca.pem
+      worker-files /site/secrets/iam-worker worker-password
+      worker-files /site/service/revocation-worker.pem worker.pem
+      worker-files /site/service/revocation-worker.key worker.key
+      provision-files /site/iam.json iam.json
+      provision-files /site/service/ca.pem service-ca.pem
+      provision-files /site/service/hydra-provisioner.pem provisioner.pem
+      provision-files /site/service/hydra-provisioner.key provisioner.key
+      provision-files /site/clients clients
+      hydra-migrate-files /site/hydra.yml hydra.yml
+      hydra-admin-proxy-files /site/service/ca.pem ca.pem
+      hydra-admin-proxy-files /site/service/hydra-admin.pem server.pem
+      hydra-admin-proxy-files /site/service/hydra-admin.key server.key
+      policies-files /site/iam.json iam.json
+      policies-files /site/applications.json applications.json
+      policies-files /repo/policies policies
+      cerbos-files /repo/deploy/helm/gatelodge/files/cerbos.yaml cerbos.yaml
+      pdp-proxy-files /site/service/ca.pem ca.pem
+      pdp-proxy-files /site/service/pdp.pem server.pem
+      pdp-proxy-files /site/service/pdp.key server.key
+      edge-files /site/public/edge.pem server.pem
+      edge-files /site/public/edge.key server.key
+      edge-files /site/service/ca.pem service-ca.pem
+      edge-files /site/service/edge.pem client.pem
+      edge-files /site/service/edge.key client.key
+      demo-files /site/demo.json config.json
+      demo-files /site/clients/demo client-secret
+      demo-files /site/public/ca.pem public-ca.pem
+      demo-files /site/service/ca.pem service-ca.pem
+      demo-files /site/service/demo.pem client.pem
+      demo-files /site/service/demo.key client.key
+      other-files /site/other.json config.json
+      other-files /site/clients/other client-secret
+      other-files /site/public/ca.pem public-ca.pem
+      other-files /site/service/ca.pem service-ca.pem
+      other-files /site/service/other.pem client.pem
+      other-files /site/service/other.key client.key
+  relay:
+    content: |
+      # Listens where an application looks for *.localhost: in its own container. TLS goes through unopened.
+      worker_processes 1;
+      pid /tmp/nginx.pid;
+      error_log /dev/stderr crit;
+      events {}
+      stream {
+        # Asked for each connection, because the edge may come back with another address.
+        resolver 127.0.0.11 valid=5s;
+        map "" $$edge { default edge; }
+        server {
+          listen 127.0.0.1:443;
+          proxy_pass $$edge:443;
+        }
+      }
+  welcome:
+    content: |
+      Gatelodge, evaluation site. For trying it out with made-up people only.
+      Never use it for real accounts. This is an early version. It is not independently
+      audited and not ready for production.
+
+      The site runs, also without this window. Go on in the same folder:
+
+      1. Get the certificate, and let your browser trust it. The guide says how:
+           docker compose cp demo:/run/demo/public-ca.pem sso-evaluation.crt
+      2. Make the owner. This shows a code that works once:
+           docker compose run --rm operator init
+         Enter it at https://id.sso.localhost/enroll and add two different passkeys.
+      3. Open the portal at       https://admin.sso.localhost
+         and the applications at  https://demo.sso.localhost
+                                  https://other.sso.localhost
+
+      Stop:    docker compose stop
+               The data stays, and "docker compose up" goes on with it.
+      Remove:  docker compose down -v
+               Then remove the certificate from your browser, too.
+      Guide:   docs/getting-started/evaluate.md of the project

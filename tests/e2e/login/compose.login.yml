@@ -1,0 +1,17 @@
+# The real login service with a browser. Paths resolve from deploy/dev.
+services:
+  browser:
+    image: sso-e2e-browser:local
+    build: { context: ../../tests/e2e }
+    ipc: host
+    init: true
+    user: pwuser
+    entrypoint: [/repo/tests/e2e/browser.sh]
+    volumes:
+      - ../../tests/e2e:/repo/tests/e2e:ro
+      - ../../node_modules:/repo/node_modules:ro
+      - ../../package.json:/repo/package.json:ro
+      - ${SSO_GENERATED:?}/public/ca.pem:/tls/public-ca.pem:ro
+      # Codes move from the operator's terminal to the person in the browser.
+      - ${SSO_GENERATED:?}/exchange:/exchange
+    networks: [apps]

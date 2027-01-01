@@ -1,0 +1,38 @@
+{
+  "name": "gatelodge",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit && biome ci .",
+    "format": "biome check --write .",
+    "test:unit": "bun test apps tests/unit",
+    "test:policy": "docker run --rm --network none -v ./policies:/policies:ro cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4 compile /policies && docker run --rm --network none -v ./examples/policies:/policies:ro cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4 compile /policies && docker run --rm --network none -v ./recovery-policies:/policies:ro cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4 compile /policies",
+    "test:integration": "bun tests/integration/run.ts",
+    "test:e2e": "bun tests/e2e/run.ts",
+    "verify": "bun scripts/verify.ts",
+    "test:cerbos": "bun tests/cerbos/run.ts && bun tests/cerbos/facts.ts && bun tests/cerbos/needs.ts",
+    "test:db": "bun tests/db/run.ts",
+    "test:login": "bun tests/e2e/login/run.ts",
+    "test:chart": "bun tests/chart/run.ts",
+    "test:render": "bun test --concurrent --timeout 60000 ./tests/chart",
+    "test:ssoctl": "bun tests/ssoctl/run.ts",
+    "test:sso": "bun tests/e2e/sso/run.ts",
+    "test:keys": "bun tests/e2e/keys/run.ts",
+    "test:restore": "bun tests/e2e/restore/run.ts",
+    "test:evaluate": "bun tests/evaluate/run.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.1",
+    "@types/bun": "1.5.0",
+    "openid-client": "6.9.1",
+    "typescript": "7.1.2"
+  }
+}

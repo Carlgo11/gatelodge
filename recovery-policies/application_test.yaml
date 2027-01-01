@@ -1,0 +1,37 @@
+name: recovery
+principals:
+  admitted:
+    { id: admitted, roles: [authenticated], attr: { actionsHere: [open], boundProof: false } }
+  noGrant: { id: noGrant, roles: [authenticated], attr: { actionsHere: [], boundProof: true } }
+resources:
+  portal:
+    {
+      id: portal,
+      kind: application,
+      policyVersion: recovery_1_7601dab5e82fb3fc6246517e9dc2ea2f0675b11401b7faf54e75c44131c6e0c0,
+      attr: { application: admin, key: self },
+    }
+  demo:
+    {
+      id: demo,
+      kind: application,
+      policyVersion: recovery_1_7601dab5e82fb3fc6246517e9dc2ea2f0675b11401b7faf54e75c44131c6e0c0,
+      attr: { application: demo, key: self },
+    }
+  unknown:
+    {
+      id: unknown,
+      kind: application,
+      policyVersion: recovery_1_7601dab5e82fb3fc6246517e9dc2ea2f0675b11401b7faf54e75c44131c6e0c0,
+    }
+tests:
+  - name: only the portal opens
+    input:
+      principals: [admitted, noGrant]
+      resources: [portal, demo, unknown]
+      actions: [open]
+    expected:
+      - { principal: admitted, resource: portal, actions: { open: EFFECT_ALLOW } }
+      - { principal: admitted, resource: demo, actions: { open: EFFECT_DENY } }
+      - { principal: admitted, resource: unknown, actions: { open: EFFECT_DENY } }
+      - { principal: noGrant, resource: portal, actions: { open: EFFECT_DENY } }

@@ -1,0 +1,302 @@
+# Disposable development topology. Publishes no ports. SSO_GENERATED comes from generate.sh.
+x-nginx: &nginx nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+x-hydra: &hydra oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+x-hardened: &hardened
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 2s
+
+services:
+  postgres:
+    <<: *hardened
+    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    # Error details and failed statements can quote row contents.
+    command: [postgres, -c, log_error_verbosity=terse, -c, log_min_error_statement=panic]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/sso/postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ${SSO_GENERATED:?}/secrets:/run/secrets/sso:ro
+    tmpfs: [/var/lib/postgresql]
+    networks: [iam-db, hydra-db]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 1s
+      retries: 60
+
+  iam-migrate:
+    <<: *hardened
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    user: bun
+    command: [bun, /app/migrate.ts, /migrations]
+    environment:
+      MIGRATE_DB_HOST: postgres
+      MIGRATE_DB_TLS: local-plaintext
+      MIGRATE_DB_PASSWORD_FILE: /run/secrets/db
+    volumes:
+      - ../../apps/iam/src/migrate.ts:/app/migrate.ts:ro
+      - ../../migrations/iam:/migrations:ro
+      - ${SSO_GENERATED:?}/secrets/iam-migrate:/run/secrets/db:ro
+    networks: [iam-db]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Listens on loopback. Only the edge reaches it, through the proxy in this network namespace.
+  iam:
+    <<: *hardened
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    user: bun
+    command: [bun, /repo/apps/iam/src/main.ts]
+    read_only: true
+    cap_drop: [ALL]
+    environment: { SSO_CONFIG: /run/sso/iam.json }
+    volumes:
+      - ../../apps/iam:/repo/apps/iam:ro
+      - ../../node_modules:/repo/node_modules:ro
+      - ${SSO_GENERATED:?}/iam.json:/run/sso/iam.json:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/run/sso/service-ca.pem:ro
+      - ${SSO_GENERATED:?}/secrets/iam-runtime:/run/sso/db-password:ro
+      - ${SSO_GENERATED:?}/secrets/password-key:/run/sso/password-key:ro
+      - ${SSO_GENERATED:?}/service/iam.pem:/run/sso/iam.pem:ro
+      - ${SSO_GENERATED:?}/service/iam.key:/run/sso/iam.key:ro
+      - ${SSO_GENERATED:?}/clients/admin:/run/sso/portal-secret:ro
+      - ${SSO_GENERATED:?}/applications.json:/run/sso/applications.json:ro
+      - ${SSO_POLICIES:-../../policies}:/run/sso/policies:ro
+    networks:
+      iam-db: {}
+      pdp: {}
+      iam-front: { aliases: [iam.internal] }
+      # Login and consent answers, and the portal's own sign-in. The proxy there allows nothing else.
+      hydra-admin: {}
+      # Registered applications ask for decisions here.
+      iam-checks: { aliases: [iam.internal] }
+    depends_on:
+      iam-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, bun, -e, "process.exit((await fetch('http://127.0.0.1:3000/health')).ok ? 0 : 1)"]
+      interval: 1s
+      retries: 30
+
+  iam-proxy:
+    <<: *hardened
+    image: *nginx
+    network_mode: service:iam
+    volumes:
+      - ../helm/gatelodge/files/nginx/iam.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/etc/tls/ca.pem:ro
+      - ${SSO_GENERATED:?}/service/iam-server.pem:/etc/tls/server.pem:ro
+      - ${SSO_GENERATED:?}/service/iam-server.key:/etc/tls/server.key:ro
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:3000/health"]
+      interval: 1s
+      retries: 60
+
+  # Offline administration. Never started with the stack. Run it with: compose run --rm operator init
+  operator:
+    <<: *hardened
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    user: bun
+    profiles: [offline]
+    entrypoint: [bun, /repo/apps/iam/src/operator.ts]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_OPERATOR_PASSWORD_FILE: /run/sso/operator-password
+      SSO_APPLICATIONS: /run/sso/applications.json
+    volumes:
+      - ../../apps/iam:/repo/apps/iam:ro
+      - ../../node_modules:/repo/node_modules:ro
+      # To say which migrations are missing.
+      - ../../migrations:/repo/migrations:ro
+      - ${SSO_GENERATED:?}/iam.json:/run/sso/iam.json:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/run/sso/service-ca.pem:ro
+      - ${SSO_GENERATED:?}/secrets/iam-operator:/run/sso/operator-password:ro
+      - ${SSO_GENERATED:?}/applications.json:/run/sso/applications.json:ro
+    networks: [iam-db]
+
+  # Tells the issuer about sessions IAM has ended. Access never waits for it.
+  worker:
+    <<: *hardened
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    user: bun
+    command: [bun, /repo/apps/iam/src/worker.ts]
+    read_only: true
+    cap_drop: [ALL]
+    restart: on-failure
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_WORKER_PASSWORD_FILE: /run/sso/worker-password
+      SSO_WORKER_CERTIFICATE: /run/sso/worker.pem
+      SSO_WORKER_KEY: /run/sso/worker.key
+    volumes:
+      - ../../apps/iam:/repo/apps/iam:ro
+      - ../../node_modules:/repo/node_modules:ro
+      - ${SSO_GENERATED:?}/iam.json:/run/sso/iam.json:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/run/sso/service-ca.pem:ro
+      - ${SSO_GENERATED:?}/secrets/iam-worker:/run/sso/worker-password:ro
+      - ${SSO_GENERATED:?}/service/revocation-worker.pem:/run/sso/worker.pem:ro
+      - ${SSO_GENERATED:?}/service/revocation-worker.key:/run/sso/worker.key:ro
+    networks: [iam-db, hydra-admin]
+    depends_on:
+      iam-migrate: { condition: service_completed_successfully }
+
+  # Registers the configured clients at the issuer. Run it after every change: compose run --rm provision
+  provision:
+    <<: *hardened
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    user: bun
+    profiles: [offline]
+    entrypoint: [bun, /repo/apps/iam/src/provision.ts]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      SSO_CONFIG: /run/sso/iam.json
+      SSO_PROVISIONER_CERTIFICATE: /run/sso/provisioner.pem
+      SSO_PROVISIONER_KEY: /run/sso/provisioner.key
+      SSO_CLIENT_SECRETS: /run/sso/clients
+    volumes:
+      - ../../apps/iam:/repo/apps/iam:ro
+      - ../../node_modules:/repo/node_modules:ro
+      - ${SSO_GENERATED:?}/iam.json:/run/sso/iam.json:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/run/sso/service-ca.pem:ro
+      - ${SSO_GENERATED:?}/service/hydra-provisioner.pem:/run/sso/provisioner.pem:ro
+      - ${SSO_GENERATED:?}/service/hydra-provisioner.key:/run/sso/provisioner.key:ro
+      - ${SSO_GENERATED:?}/clients:/run/sso/clients:ro
+    networks: [hydra-admin]
+
+  hydra-migrate:
+    <<: *hardened
+    image: *hydra
+    command: [migrate, sql, up, --read-from-env, --yes, --config, /etc/hydra.yml]
+    volumes: ["${SSO_GENERATED:?}/hydra.yml:/etc/hydra.yml:ro"]
+    networks: [hydra-db]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Both APIs bind to loopback. Only the proxy sharing this network namespace can reach them.
+  hydra:
+    <<: *hardened
+    image: *hydra
+    command: [serve, all, --config, /etc/hydra.yml]
+    volumes: ["${SSO_GENERATED:?}/hydra.yml:/etc/hydra.yml:ro"]
+    networks:
+      hydra-db: {}
+      issuer: { aliases: [hydra-public.internal] }
+      hydra-admin: { aliases: [hydra-admin.internal] }
+    depends_on:
+      hydra-migrate: { condition: service_completed_successfully }
+
+  hydra-admin-proxy:
+    <<: *hardened
+    image: *nginx
+    network_mode: service:hydra
+    volumes:
+      - ../helm/gatelodge/files/nginx/hydra-admin.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/etc/tls/ca.pem:ro
+      - ${SSO_GENERATED:?}/service/hydra-admin.pem:/etc/tls/server.pem:ro
+      - ${SSO_GENERATED:?}/service/hydra-admin.key:/etc/tls/server.key:ro
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:4445/health/ready"]
+      interval: 1s
+      retries: 60
+
+  # Checks the policies against the revision in iam.json. Cerbos reads only what this has copied, and
+  # does not start without it. It ends before Cerbos starts, so never run it while that is starting.
+  policies:
+    <<: *hardened
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+    # A new volume belongs to root. Without capabilities that is all this user can write to.
+    user: "0:0"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        exec bun /repo/apps/iam/src/policy-tool.ts copy /run/sso/policies /checked
+        "$$(bun -p 'require("/run/sso/iam.json").policyVersion')" /run/sso/applications.json
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: none
+    volumes:
+      - ../../apps/iam:/repo/apps/iam:ro
+      - ../../node_modules:/repo/node_modules:ro
+      - ${SSO_GENERATED:?}/iam.json:/run/sso/iam.json:ro
+      - ${SSO_GENERATED:?}/applications.json:/run/sso/applications.json:ro
+      - ${SSO_POLICIES:-../../policies}:/run/sso/policies:ro
+      - checked-policies:/checked
+
+  # Same arrangement: Cerbos listens on loopback behind its proxy.
+  cerbos:
+    <<: *hardened
+    image: cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
+    # Not the user who owns the policies.
+    user: "65532:65532"
+    command: [server, --config=/etc/cerbos.yaml]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - ../helm/gatelodge/files/cerbos.yaml:/etc/cerbos.yaml:ro
+      - checked-policies:/policies:ro
+    networks:
+      pdp: { aliases: [pdp.internal] }
+    depends_on:
+      policies: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, /cerbos, healthcheck]
+      interval: 1s
+      retries: 60
+
+  pdp-proxy:
+    <<: *hardened
+    image: *nginx
+    network_mode: service:cerbos
+    volumes:
+      - ../helm/gatelodge/files/nginx/pdp.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/etc/tls/ca.pem:ro
+      - ${SSO_GENERATED:?}/service/pdp.pem:/etc/tls/server.pem:ro
+      - ${SSO_GENERATED:?}/service/pdp.key:/etc/tls/server.key:ro
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:3592/_cerbos/health"]
+      interval: 1s
+      retries: 60
+
+  # The only browser-facing service. Publish 443 with an explicit override when a browser needs it.
+  edge:
+    <<: *hardened
+    image: *nginx
+    volumes:
+      - ./nginx/edge.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/edge-iam.conf:/etc/nginx/conf.d/iam.conf:ro
+      - ../helm/gatelodge/files/nginx/discovery.conf:/etc/nginx/discovery.conf:ro
+      - ${SSO_GENERATED:?}/public/edge.pem:/etc/tls/server.pem:ro
+      - ${SSO_GENERATED:?}/public/edge.key:/etc/tls/server.key:ro
+      - ${SSO_GENERATED:?}/service/ca.pem:/etc/tls/service-ca.pem:ro
+      - ${SSO_GENERATED:?}/service/edge.pem:/etc/tls/client.pem:ro
+      - ${SSO_GENERATED:?}/service/edge.key:/etc/tls/client.key:ro
+    networks:
+      issuer: {}
+      iam-front: {}
+      apps:
+        aliases:
+          - issuer.example.test
+          - id.example.test
+          - admin.example.test
+          - demo.example.test
+          - other.example.test
+    depends_on:
+      hydra-admin-proxy: { condition: service_healthy }
+      pdp-proxy: { condition: service_healthy }
+      iam-proxy: { condition: service_healthy }
+
+volumes:
+  checked-policies:
+
+networks:
+  apps: { internal: true }
+  issuer: { internal: true }
+  iam-front: { internal: true }
+  iam-checks: { internal: true }
+  hydra-admin: { internal: true }
+  pdp: { internal: true }
+  iam-db: { internal: true }
+  hydra-db: { internal: true }

@@ -1,0 +1,51 @@
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "sso.metadata" (list . "cerbos") | nindent 2 }}
+spec:
+  selector:
+    {{- include "sso.selector" (list . "cerbos") | nindent 4 }}
+  ports:
+    - { name: checks, port: 8443 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "sso.metadata" (list . "cerbos") | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "sso.selector" (list . "cerbos") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "cerbos") | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%s%s%s%s%s" (include "sso.policies" .) (include "sso.applications.json" .) (.Files.Get "files/cerbos.yaml") (.Files.Get "files/nginx/pdp.conf") (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
+    spec:
+      {{- include "sso.pod" . | nindent 6 }}
+      initContainers:
+        {{- include "sso.policyCheck" . | nindent 8 }}
+      containers:
+        - name: cerbos
+          image: {{ .Values.images.cerbos }}
+          args: [server, --config=/etc/cerbos/cerbos.yaml]
+          {{- include "sso.container" . | nindent 10 }}
+          resources: {{ toJson .Values.resources.cerbos }}
+          livenessProbe:
+            exec: { command: [/cerbos, healthcheck, --kind=http, --config=/etc/cerbos/cerbos.yaml] }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /etc/cerbos, readOnly: true }
+            - { name: checked, mountPath: /policies, readOnly: true }
+        {{- include "sso.proxy" (list . "http://127.0.0.1:3592/_cerbos/health" "8443" (printf "pdp.internal %s" (include "sso.host" (list . "cerbos")))) | nindent 8 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "sso.name" (list . "config") }}
+            items: [{ key: cerbos.yaml, path: cerbos.yaml }]
+        {{- include "sso.policyCheckVolumes" (list (include "sso.name" (list . "policies")) (include "sso.name" (list . "config"))) | nindent 8 }}
+        {{- include "sso.proxyVolumes" (list . "pdp.conf" "cerbos") | nindent 8 }}

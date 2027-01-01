@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "sso.metadata" (list . "hydra") | nindent 2 }}
+spec:
+  selector:
+    {{- include "sso.selector" (list . "hydra") | nindent 4 }}
+  ports:
+    - { name: public, port: 8444 }
+    - { name: admin, port: 8445 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "sso.metadata" (list . "hydra") | nindent 2 }}
+spec:
+  replicas: {{ include "sso.replicas" . }}
+  selector:
+    matchLabels:
+      {{- include "sso.selector" (list . "hydra") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "hydra") | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%s%s%s" (tpl (.Files.Get "files/hydra.yml.tpl") .) (.Files.Get "files/nginx/hydra-admin.conf") (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
+    spec:
+      {{- include "sso.pod" . | nindent 6 }}
+      containers:
+        # Both of its ports are on loopback. Only the proxy can reach them.
+        - name: hydra
+          image: {{ .Values.images.hydra }}
+          args: [serve, all, --config, /etc/hydra/hydra.yml]
+          {{- include "sso.container" . | nindent 10 }}
+          env:
+            {{- include "sso.hydraDatabase" . | nindent 12 }}
+            - name: SECRETS_SYSTEM
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.keys }}, key: hydra-system } }
+            - name: SECRETS_COOKIE
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.keys }}, key: hydra-cookie } }
+          resources: {{ toJson .Values.resources.hydra }}
+          livenessProbe:
+            exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:4445/health/alive"] }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /etc/hydra, readOnly: true }
+            - { name: database-ca, mountPath: /run/database, readOnly: true }
+        {{- include "sso.proxy" (list . "http://127.0.0.1:4445/health/ready" "8445" (printf "hydra-admin.internal %s" (include "sso.host" (list . "hydra")))) | nindent 8 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "sso.name" (list . "config") }}
+            items: [{ key: hydra.yml, path: hydra.yml }]
+        {{- include "sso.databaseCa" . | nindent 8 }}
+        {{- include "sso.proxyVolumes" (list . "hydra-admin.conf" "hydra") | nindent 8 }}

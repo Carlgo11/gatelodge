@@ -1,0 +1,7 @@
+# Nothing goes in unless it is named here. The working tree can hold live keys and private notes.
+*
+!package.json
+!bun.lock
+!apps/demo/LICENSE
+!apps/*/package.json
+!apps/demo/src

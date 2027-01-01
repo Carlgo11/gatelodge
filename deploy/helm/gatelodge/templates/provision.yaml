@@ -1,0 +1,48 @@
+{{- if not .Values.stopped }}
+# Registers the configured applications at the issuer.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "sso.metadata" (list . "provision") | nindent 2 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    # It names an application whose secret is missing.
+    helm.sh/hook-output-log-policy: hook-failed
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "provision") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "sso.pod" . | nindent 6 }}
+      initContainers:
+        {{- include "sso.waitFor" (list . (include "sso.host" (list . "hydra")) 8445) | nindent 8 }}
+      containers:
+        - name: provision
+          image: {{ include "sso.image" . }}
+          args: [apps/iam/src/provision.ts]
+          {{- include "sso.container" . | nindent 10 }}
+          env:
+            - { name: SSO_CONFIG, value: /run/sso/config/iam.json }
+            - { name: SSO_PROVISIONER_CERTIFICATE, value: /run/sso/tls/tls.crt }
+            - { name: SSO_PROVISIONER_KEY, value: /run/sso/tls/tls.key }
+            - { name: SSO_CLIENT_SECRETS, value: /run/sso/clients }
+          resources: {{ toJson .Values.resources.jobs }}
+          volumeMounts:
+            - { name: config, mountPath: /run/sso/config, readOnly: true }
+            - { name: tls, mountPath: /run/sso/tls, readOnly: true }
+            - { name: clients, mountPath: /run/sso/clients, readOnly: true }
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "sso.name" (list . "config") }}
+            items: [{ key: iam.json, path: iam.json }]
+        - name: tls
+          secret: { secretName: {{ include "sso.name" (list . "provision") }}-tls, defaultMode: 0440 }
+        - name: clients
+          secret: { secretName: {{ .Values.secrets.clients }}, defaultMode: 0440 }
+{{- end }}

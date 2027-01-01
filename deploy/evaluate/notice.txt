@@ -1,0 +1,3 @@
+Gatelodge, evaluation site. For trying it out with made-up people only.
+Never use it for real accounts. This is an early version. It is not independently
+audited and not ready for production.

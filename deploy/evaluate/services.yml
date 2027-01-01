@@ -1,0 +1,79 @@
+# What the evaluation site adds to the development topology. scripts/build-evaluation.ts merges it
+# over deploy/dev. Services without an image use the nginx that the others use.
+services:
+  # Makes every secret and certificate once, and gives each service its own.
+  setup:
+    entrypoint: [/repo/deploy/evaluate/setup.sh]
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    tmpfs: [/site]
+
+  postgres:
+    # Stays when the site is stopped or restarted.
+    tmpfs: null
+    volumes: [database:/var/lib/postgresql]
+    stop_grace_period: 30s
+  iam-migrate:
+    entrypoint: [bun, /app/apps/iam/src/migrate.ts, /app/migrations/iam]
+  # Repeating these changes nothing.
+  register:
+    command: [register-applications]
+    depends_on:
+      iam-migrate: { condition: service_completed_successfully }
+  provision:
+    profiles: null
+    depends_on:
+      hydra-admin-proxy: { condition: service_healthy }
+  policies:
+    entrypoint:
+      - bun
+      - /app/apps/iam/src/policy-tool.ts
+      - copy
+      - /run/sso/policies
+      - /checked
+      - POLICY_VERSION
+      - /run/sso/applications.json
+  operator:
+    # It shows one-time codes, and Docker would write them to a log.
+    logging: { driver: none }
+
+  # Containers send *.localhost to themselves. This passes it on to the edge, still encrypted, so the
+  # application checks the certificate of the issuer as always.
+  relay-demo: &relay
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 2s
+    user: nginx
+    network_mode: service:demo
+    configs: [{ source: relay, target: /etc/nginx/nginx.conf }]
+  relay-other:
+    <<: *relay
+    network_mode: service:other
+
+  edge:
+    ports: ["127.0.0.1:443:443"]
+    depends_on:
+      register: { condition: service_completed_successfully }
+      provision: { condition: service_completed_successfully }
+
+  # Says what to do next, once everything runs.
+  ready:
+    entrypoint: [cat, /welcome.txt]
+    user: nginx
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    configs: [{ source: welcome, target: /welcome.txt }]
+    depends_on:
+      edge: { condition: service_started }
+      worker: { condition: service_started }
+      demo: { condition: service_healthy }
+      other: { condition: service_healthy }
+      relay-demo: { condition: service_started }
+      relay-other: { condition: service_started }
+
+volumes:
+  database: {}
+  checked-policies: {}

@@ -1,0 +1,76 @@
+# The only part that browsers reach.
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "sso.metadata" (list . "edge") | nindent 2 }}
+  {{- with .Values.edge.service.annotations }}
+  annotations: {{ toJson . }}
+  {{- end }}
+spec:
+  type: {{ .Values.edge.service.type }}
+  {{- if eq .Values.edge.service.type "LoadBalancer" }}
+  # Keeps the visitor's address, which attempt limits count by.
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    {{- include "sso.selector" (list . "edge") | nindent 4 }}
+  ports:
+    - { name: https, port: 443, targetPort: 8443 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "sso.metadata" (list . "edge") | nindent 2 }}
+spec:
+  replicas: {{ include "sso.replicas" . }}
+  selector:
+    matchLabels:
+      {{- include "sso.selector" (list . "edge") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "edge") | nindent 8 }}
+      annotations:
+        checksum/config: {{ printf "%s%s" (tpl (.Files.Get "files/nginx/edge.conf.tpl") .) (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
+    spec:
+      {{- include "sso.pod" . | nindent 6 }}
+      containers:
+        - name: edge
+          image: {{ .Values.images.nginx }}
+          {{- $hosts := printf "%s %s %s" .Values.hosts.issuer .Values.hosts.login .Values.hosts.admin }}
+          {{- $env := dict "PORT" "8443" "PUBLIC_HOSTS" $hosts "CLIENT_NAME" "edge" }}
+          {{- if eq .Values.edge.visitorAddress.from "proxy-protocol" }}
+            {{- $_ := set $env "PROXY_PROTOCOL" "true" }}
+          {{- end }}
+          {{- include "sso.nginx" (list . $env) | nindent 10 }}
+          readinessProbe:
+            tcpSocket: { port: 8443 }
+            periodSeconds: 5
+          volumeMounts:
+            {{- include "sso.nginxConfigMounts" "config" | nindent 12 }}
+            - { name: tls, mountPath: /etc/tls-given, readOnly: true }
+            - { name: copies, mountPath: /etc/tls }
+            - { name: cache, mountPath: /var/cache/nginx }
+            - { name: run, mountPath: /run }
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "sso.name" (list . "config") }}
+            items: [{ key: edge.conf, path: default.conf }, { key: certificates.sh, path: certificates.sh }]
+        - name: tls
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ .Values.edge.tlsSecret }}
+                  items: [{ key: tls.crt, path: server.pem }, { key: tls.key, path: server.key }]
+              - secret:
+                  name: {{ include "sso.name" (list . "edge") }}-tls
+                  items:
+                    - { key: ca.crt, path: service-ca.pem }
+                    - { key: tls.crt, path: client.pem }
+                    - { key: tls.key, path: client.key }
+        - name: copies
+          {{- include "sso.nginxCopies" . | nindent 10 }}
+        - { name: cache, emptyDir: {} }
+        - { name: run, emptyDir: {} }

@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "sso.metadata" (list . "iam") | nindent 2 }}
+spec:
+  selector:
+    {{- include "sso.selector" (list . "iam") | nindent 4 }}
+  ports:
+    - { name: browser, port: 8446 }
+    - { name: checks, port: 8447 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "sso.metadata" (list . "iam") | nindent 2 }}
+spec:
+  # Attempt limits are kept in memory, so there is never a second one, not even during an upgrade.
+  replicas: {{ include "sso.replicas" . }}
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "sso.selector" (list . "iam") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "iam") | nindent 8 }}
+      annotations:
+        # The configuration is read at startup.
+        checksum/config: {{ printf "%s%s%s%s%s%s" (include "sso.iam.json" .) (include "sso.applications.json" .) (include "sso.policies" .) (.Values.branding.logo | toJson) (.Files.Get "files/nginx/iam.conf") (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
+    spec:
+      {{- include "sso.pod" . | nindent 6 }}
+      containers:
+        - name: iam
+          image: {{ include "sso.image" . }}
+          {{- include "sso.container" . | nindent 10 }}
+          env:
+            - { name: SSO_CONFIG, value: /run/sso/config/iam.json }
+            {{- include "sso.restartMinutes" . | nindent 12 }}
+          resources: {{ toJson .Values.resources.iam }}
+          # Any answer will do. The proxy's check needs the database, which a restart cannot bring back.
+          livenessProbe:
+            exec: { command: [bun, -e, "await fetch('http://127.0.0.1:3000/')"] }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /run/sso/config, readOnly: true }
+            {{- if include "sso.logo" . }}
+            - { name: branding, mountPath: /run/sso/branding, readOnly: true }
+            {{- end }}
+            - { name: tls, mountPath: /run/sso/tls, readOnly: true }
+            - { name: secrets, mountPath: /run/sso/secrets, readOnly: true }
+            - { name: database-ca, mountPath: /run/sso/database, readOnly: true }
+            {{- include "sso.policyMounts" (list . "/run/sso/policies") | nindent 12 }}
+        {{- include "sso.proxy" (list . "http://127.0.0.1:3000/health" "8446" (printf "iam.internal %s" (include "sso.host" (list . "iam")))) | nindent 8 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "sso.name" (list . "config") }}
+            items:
+              - { key: iam.json, path: iam.json }
+              - { key: applications.json, path: applications.json }
+        {{- with include "sso.logo" . }}
+        - name: branding
+          configMap:
+            name: {{ include "sso.name" (list $ "config") }}
+            items: [{ key: {{ . }}, path: {{ . }} }]
+        {{- end }}
+        - name: policies
+          configMap: { name: {{ include "sso.name" (list . "policies") }} }
+        - name: tls
+          secret: { secretName: {{ include "sso.name" (list . "iam") }}-tls, defaultMode: 0440 }
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ .Values.secrets.database }}
+                  items: [{ key: iam-runtime, path: database-password }]
+              - secret:
+                  name: {{ .Values.secrets.clients }}
+                  items: [{ key: admin, path: portal-secret }]
+              {{- if .Values.passwords.enabled }}
+              - secret:
+                  name: {{ .Values.secrets.keys }}
+                  items: [{ key: password-key, path: password-key }]
+              {{- end }}
+        {{- include "sso.databaseCa" . | nindent 8 }}
+        {{- include "sso.proxyVolumes" (list . "iam.conf" "iam-server") | nindent 8 }}

@@ -1,0 +1,22 @@
+# Internal plans, progress notes and reviews
+.docs/
+
+# Secrets and generated trust material
+.env
+*.env
+*.pem
+*.key
+/deploy/dev/.generated/
+# What docs/deployment/gitops.md has people make
+/secrets/
+/db-ca.crt
+/public.crt
+/deploy/evaluate/sso-evaluation.crt
+*.dump
+
+# Build and test output
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/

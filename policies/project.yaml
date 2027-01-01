@@ -1,0 +1,18 @@
+# After a change, pack the files again. See docs/AUTHORIZATION.md.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+  resource: project
+  rules:
+    - actions: ["read"]
+      effect: EFFECT_ALLOW
+      roles: ["authenticated"]
+      condition:
+        match:
+          expr: '"read" in request.principal.attr.actionsHere'
+    - actions: ["deploy"]
+      effect: EFFECT_ALLOW
+      roles: ["authenticated"]
+      condition:
+        match:
+          expr: '"deploy" in request.principal.attr.actionsHere && request.principal.attr.boundProof == true'

@@ -1,0 +1,27 @@
+# A complete installation with example names.
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+hosts:
+  issuer: issuer.example.test
+  login: id.example.test
+  admin: admin.example.test
+database:
+  host: postgres.database.svc
+  caSecret: database-ca
+  peers:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: database } }
+edge:
+  tlsSecret: public-tls
+applications:
+  demo:
+    serviceIdentity: demo
+    name: Demo
+    callbacks: [https://demo.example.test/auth/callback]
+    confirmed: https://demo.example.test/confirmed
+    launch: https://demo.example.test/auth/login
+    policy: { absoluteMinutes: 480, idleMinutes: 60 }
+    resources: [{ kind: project, key: staging, label: Staging }]
+    actions: { project: [read, deploy] }
+networkPolicy:
+  applications:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: applications } }

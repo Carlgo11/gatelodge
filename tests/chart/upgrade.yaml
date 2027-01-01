@@ -1,0 +1,6 @@
+# The file of one application more. It is added to those in values.yaml.
+applications:
+  wiki:
+    serviceIdentity: wiki
+    name: Wiki
+    callbacks: [https://wiki.example.test/auth/callback]

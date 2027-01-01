@@ -1,0 +1,28 @@
+# An example, not used by the service. It shows admission that also weighs where, when and on what.
+# "country" and "device" need a reviewed signal source. Until one supplies them, this denies everyone.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: example_1_1353c7455ad3c9498e9bf57fa5b67078b6f41cd3711725f695225f402de21fbf
+  resource: application
+  variables:
+    local:
+      signals: request.principal.attr.signals
+      now: timestamp(request.principal.attr.signals.now)
+      # In the time zone IAM is configured with. Cerbos has no zone names, and using one denies.
+      local: request.principal.attr.signals.local
+  rules:
+    - actions: ["open"]
+      effect: EFFECT_ALLOW
+      roles: ["authenticated"]
+      condition:
+        match:
+          all:
+            of:
+              - expr: '"open" in request.principal.attr.actionsHere'
+              - expr: V.signals.country.code in ["SE", "NO"]
+              - expr: V.signals.device.managed == true
+              # Outside office hours only right after a passkey check. IAM then asks for a new one.
+              - any:
+                  of:
+                    - expr: V.local.weekday <= 5 && V.local.hour >= 7 && V.local.hour < 18
+                    - expr: V.signals.signIn.method == "passkey" && V.now - timestamp(V.signals.signIn.time) < duration("5m")

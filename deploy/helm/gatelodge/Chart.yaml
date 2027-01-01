@@ -1,0 +1,9 @@
+apiVersion: v2
+name: gatelodge
+description: Self-hosted single sign-on with passkeys, groups and live access checks
+type: application
+# The check of the policies needs containers that run beside others in a job.
+kubeVersion: ">=1.29.0-0"
+# The release workflow sets both from the tag.
+version: 0.0.0
+appVersion: 0.0.0

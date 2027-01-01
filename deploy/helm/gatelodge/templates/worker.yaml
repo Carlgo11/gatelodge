@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "sso.metadata" (list . "worker") | nindent 2 }}
+spec:
+  replicas: {{ include "sso.replicas" . }}
+  # It has no health check, but one that cannot start stops within this time and is not taken for ready.
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      {{- include "sso.selector" (list . "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "worker") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "sso.iam.json" . | sha256sum }}
+    spec:
+      {{- include "sso.pod" . | nindent 6 }}
+      containers:
+        - name: worker
+          image: {{ include "sso.image" . }}
+          args: [apps/iam/src/worker.ts]
+          {{- include "sso.container" . | nindent 10 }}
+          env:
+            - { name: SSO_CONFIG, value: /run/sso/config/iam.json }
+            {{- include "sso.restartMinutes" . | nindent 12 }}
+            - { name: SSO_WORKER_PASSWORD_FILE, value: /run/sso/secrets/password }
+            - { name: SSO_WORKER_CERTIFICATE, value: /run/sso/tls/tls.crt }
+            - { name: SSO_WORKER_KEY, value: /run/sso/tls/tls.key }
+          resources: {{ toJson .Values.resources.worker }}
+          volumeMounts:
+            - { name: config, mountPath: /run/sso/config, readOnly: true }
+            - { name: tls, mountPath: /run/sso/tls, readOnly: true }
+            - { name: database-password, mountPath: /run/sso/secrets, readOnly: true }
+            - { name: database-ca, mountPath: /run/sso/database, readOnly: true }
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "sso.name" (list . "config") }}
+            items: [{ key: iam.json, path: iam.json }]
+        - name: tls
+          secret: { secretName: {{ include "sso.name" (list . "worker") }}-tls, defaultMode: 0440 }
+        {{- include "sso.databasePassword" (list . "iam-worker") | nindent 8 }}
+        {{- include "sso.databaseCa" . | nindent 8 }}

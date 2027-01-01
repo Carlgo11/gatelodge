@@ -1,0 +1,592 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gatelodge",
+  "$defs": {
+    "host": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$"
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ipBlock": {
+            "type": "object"
+          },
+          "namespaceSelector": {
+            "type": "object"
+          },
+          "podSelector": {
+            "type": "object"
+          }
+        },
+        "minProperties": 1
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {
+          "type": "object"
+        },
+        "limits": {
+          "type": "object"
+        }
+      }
+    },
+    "minutes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^https://[^\\s?#*\\\\]+$"
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": ["enabled", "disabled", "removed"]
+        },
+        "confirmReturn": {
+          "type": "boolean"
+        },
+        "serviceIdentity": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "not": {
+            "enum": ["iam", "edge", "pdp", "hydra-admin", "hydra-provisioner", "revocation-worker"]
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callbacks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/address"
+          }
+        },
+        "confirmed": {
+          "$ref": "#/$defs/address"
+        },
+        "launch": {
+          "$ref": "#/$defs/address"
+        },
+        "nonce": {
+          "enum": ["required", "optional"]
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "absoluteMinutes": {
+              "$ref": "#/$defs/minutes"
+            },
+            "idleMinutes": {
+              "$ref": "#/$defs/minutes"
+            },
+            "maxAuthenticationAgeMinutes": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "methods": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": ["passkey", "password"]
+              }
+            },
+            "requiresDeviceEvidence": {
+              "type": "boolean"
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["kind", "key", "label"]
+          }
+        },
+        "actions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "required": ["serviceIdentity"],
+      "if": {
+        "properties": {
+          "state": {
+            "const": "removed"
+          }
+        },
+        "required": ["state"]
+      },
+      "else": {
+        "required": ["name", "callbacks"]
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "stopped": {
+      "type": "boolean"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[^\\s@]+$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "required": ["repository", "digest"]
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "required": ["name"]
+      }
+    },
+    "hosts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issuer": {
+          "$ref": "#/$defs/host"
+        },
+        "login": {
+          "$ref": "#/$defs/host"
+        },
+        "admin": {
+          "$ref": "#/$defs/host"
+        },
+        "confirmChange": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/host"
+          }
+        }
+      },
+      "required": ["issuer", "login", "admin"]
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "database": {
+          "$ref": "#/$defs/name"
+        },
+        "keys": {
+          "$ref": "#/$defs/name"
+        },
+        "clients": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": ["database", "keys", "clients"]
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/name"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "caSecret": {
+          "$ref": "#/$defs/name"
+        },
+        "peers": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/peers"
+            }
+          ],
+          "minItems": 1
+        }
+      },
+      "required": ["host", "port", "caSecret", "peers"]
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tlsSecret": {
+          "$ref": "#/$defs/name"
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": ["LoadBalancer", "ClusterIP"]
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["type"]
+        },
+        "visitorAddress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "enum": ["connection", "proxy-protocol", "x-forwarded-for"]
+            },
+            "trustedCidrs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F.:]+/[1-9][0-9]{0,2}$"
+              }
+            }
+          },
+          "required": ["from", "trustedCidrs"],
+          "if": {
+            "properties": {
+              "from": {
+                "const": "connection"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "trustedCidrs": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "trustedCidrs": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      },
+      "required": ["tlsSecret", "service", "visitorAddress"]
+    },
+    "certificates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "certManager": {
+          "type": "boolean"
+        },
+        "renewal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "restart": {
+              "type": "boolean"
+            },
+            "withinMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1440
+            }
+          },
+          "required": ["restart", "withinMinutes"]
+        }
+      },
+      "required": ["certManager"]
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "applications": {
+          "$ref": "#/$defs/peers"
+        },
+        "dns": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/peers"
+            }
+          ],
+          "minItems": 1
+        }
+      },
+      "required": ["applications", "dns"]
+    },
+    "applications": {
+      "type": ["object", "array"],
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+        "not": {
+          "const": "admin"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/application"
+      }
+    },
+    "confirmForget": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+      }
+    },
+    "portal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "absoluteMinutes": {
+          "$ref": "#/$defs/minutes"
+        },
+        "idleMinutes": {
+          "$ref": "#/$defs/minutes"
+        }
+      },
+      "required": ["absoluteMinutes", "idleMinutes"]
+    },
+    "sessions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "absoluteMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440
+        },
+        "idleMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      },
+      "required": ["absoluteMinutes", "idleMinutes"]
+    },
+    "passwords": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": ["enabled"]
+    },
+    "timeZone": {
+      "type": "string",
+      "minLength": 1
+    },
+    "checksPerMinute": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 1000000
+    },
+    "branding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "appearance": {
+          "enum": ["auto", "light", "dark"]
+        },
+        "colors": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "accent": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "backdrop": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        "messages": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "signInTitle": {
+              "type": "string"
+            },
+            "signInMessage": {
+              "type": "string"
+            },
+            "help": {
+              "type": "string"
+            }
+          }
+        },
+        "logo": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "pattern": "^[a-z]+$"
+            },
+            "data": {
+              "type": "string"
+            }
+          },
+          "required": ["type", "data"]
+        }
+      }
+    },
+    "policies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z]+\\.yaml$": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "recovery": {
+          "type": "boolean"
+        },
+        "dropOwn": {
+          "type": "boolean"
+        }
+      },
+      "required": ["version", "files"]
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nginx": {
+          "$ref": "#/$defs/image"
+        },
+        "hydra": {
+          "$ref": "#/$defs/image"
+        },
+        "cerbos": {
+          "$ref": "#/$defs/image"
+        }
+      },
+      "required": ["nginx", "hydra", "cerbos"]
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "iam": {
+          "$ref": "#/$defs/resources"
+        },
+        "worker": {
+          "$ref": "#/$defs/resources"
+        },
+        "hydra": {
+          "$ref": "#/$defs/resources"
+        },
+        "cerbos": {
+          "$ref": "#/$defs/resources"
+        },
+        "nginx": {
+          "$ref": "#/$defs/resources"
+        },
+        "check": {
+          "$ref": "#/$defs/resources"
+        },
+        "jobs": {
+          "$ref": "#/$defs/resources"
+        }
+      }
+    }
+  },
+  "required": [
+    "image",
+    "hosts",
+    "secrets",
+    "database",
+    "edge",
+    "certificates",
+    "networkPolicy",
+    "applications",
+    "portal",
+    "sessions",
+    "passwords",
+    "policies",
+    "images"
+  ]
+}

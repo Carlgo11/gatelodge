@@ -1,0 +1,122 @@
+# Checks the new policies and settings before anything changes, the database included. It brings everything it
+# needs, because the cluster still has the old files. It reaches nothing and gets no secret.
+{{- $hook := dict
+  "helm.sh/hook" "pre-install,pre-upgrade"
+  "helm.sh/hook-weight" "-3"
+  "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+{{- $name := include "sso.name" (list . "policy-check") }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list . "policy-check") | nindent 2 }}
+  annotations: {{ toJson $hook }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sso.selector" (list . "policy-check") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "sso.metadata" (list . "policy-check") | nindent 2 }}
+  annotations: {{ toJson $hook }}
+data:
+  applications.json: |
+    {{- include "sso.applications.json" . | nindent 4 }}
+  iam.json: |
+    {{- include "sso.iam.json" . | nindent 4 }}
+  options.json: |
+    {{- dict
+      "emergency" (eq (include "sso.emergency" .) "true")
+      "confirmChange" .Values.hosts.confirmChange
+      "confirmReturn" (include "sso.confirmReturn" . | fromJsonArray)
+      "confirmForget" (.Values.confirmForget | default list)
+      "dropOwn" .Values.policies.dropOwn | toPrettyJson | nindent 4 }}
+  {{- with .Values.branding.logo }}
+  # As text, because Kubernetes takes no broken base64. Cut off where it is too large anyway.
+  logo: {{ .data | trunc 131076 | quote }}
+  {{- end }}
+  # No policy file can have this name.
+  cerbos-settings: |
+    {{- .Files.Get "files/cerbos.yaml" | nindent 4 }}
+  {{- include "sso.policies" . | nindent 2 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "sso.metadata" (list . "policy-check") | nindent 2 }}
+  # Helm prints the logs of the containers that are not for starting, so whoever upgrades sees them.
+  annotations: {{ merge (dict "helm.sh/hook-weight" "-2" "helm.sh/hook-output-log-policy" "hook-succeeded,hook-failed") $hook | toJson }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "policy-check") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 5
+      {{- include "sso.pod" . | nindent 6 }}
+      initContainers:
+        {{- include "sso.policyCheck" . | nindent 8 }}
+        - name: compile
+          image: {{ .Values.images.cerbos }}
+          args: [compile, /policies]
+          {{- include "sso.container" . | nindent 10 }}
+          resources: {{ toJson .Values.resources.cerbos }}
+          volumeMounts:
+            - { name: checked, mountPath: /policies, readOnly: true }
+        # Runs beside the last container and ends with it. Nothing waits for it, so if it does not
+        # start, that is a warning too.
+        - name: cerbos
+          image: {{ .Values.images.cerbos }}
+          restartPolicy: Always
+          args: [server, --config=/etc/cerbos/cerbos.yaml]
+          {{- include "sso.container" . | nindent 10 }}
+          resources: {{ toJson .Values.resources.cerbos }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/cerbos, readOnly: true }
+            - { name: checked, mountPath: /policies, readOnly: true }
+      containers:
+        - name: settings
+          image: {{ include "sso.image" . }}
+          args: [apps/iam/src/settings-job.ts, /new, /installed]
+          {{- include "sso.container" . | nindent 10 }}
+          resources: {{ toJson .Values.resources.check }}
+          volumeMounts:
+            - { name: new, mountPath: /new, readOnly: true }
+            - { name: installed, mountPath: /installed, readOnly: true }
+        # Never fails, because these policies could be the way out of a lockout.
+        - name: ask
+          image: {{ include "sso.image" . }}
+          args:
+            - -e
+            - |
+              const command = [process.execPath, "apps/iam/src/policy-tool.ts", "ask", ...process.argv.slice(1)];
+              const stdio = ["ignore", "inherit", "inherit"];
+              const code = await Bun.spawn(command, { stdio, timeout: 60_000 }).exited.catch(() => 1);
+              if (code !== 0)
+                console.error("WARNING: These policies may lock everyone out, or could not be asked. The upgrade goes on.");
+              process.exit(0);
+            - http://127.0.0.1:3592
+            - {{ include "sso.policyVersion" . | quote }}
+            - /catalog/applications.json
+            - {{ .Values.timeZone | quote }}
+          {{- include "sso.container" . | nindent 10 }}
+          resources: {{ toJson .Values.resources.jobs }}
+          volumeMounts:
+            - { name: catalog, mountPath: /catalog, readOnly: true }
+      volumes:
+        - name: new
+          configMap: { name: {{ $name }} }
+        # Not replaced yet. The first time there is none. No "helm rollback" gets here, because a
+        # refused one would block the next upgrade.
+        - name: installed
+          configMap: { name: {{ include "sso.name" (list . "config") }}, optional: true }
+        - name: config
+          configMap:
+            name: {{ $name }}
+            items: [{ key: cerbos-settings, path: cerbos.yaml }]
+        {{- include "sso.policyCheckVolumes" (list $name $name) | nindent 8 }}

@@ -1,0 +1,11 @@
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+  resource: application
+  rules:
+    - actions: ["open"]
+      effect: EFFECT_ALLOW
+      roles: ["authenticated"]
+      condition:
+        match:
+          expr: '"open" in request.principal.attr.actionsHere'

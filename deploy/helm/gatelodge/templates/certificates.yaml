@@ -1,0 +1,71 @@
+{{- if .Values.certificates.certManager }}
+{{- $root := . }}
+# A CA for this installation only. Whoever holds a certificate from it is known by its name, so nobody
+# else may ask this Issuer for one.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  {{- include "sso.metadata" (list . "self-signed") | nindent 2 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  {{- include "sso.metadata" (list . "ca") | nindent 2 }}
+spec:
+  isCA: true
+  commonName: {{ .Release.Name }} workloads
+  secretName: {{ include "sso.name" (list . "ca") }}-tls
+  duration: 87600h
+  renewBefore: 17520h
+  # A renewed CA keeps its key, so certificates from before and after trust each other.
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Never }
+  issuerRef: { name: {{ include "sso.name" (list . "self-signed") }}, kind: Issuer }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  {{- include "sso.metadata" (list . "ca") | nindent 2 }}
+spec:
+  ca: { secretName: {{ include "sso.name" (list . "ca") }}-tls }
+{{- /* Name of the Secret, subject, and for servers the name of their Service or for clients nothing. */}}
+{{- $certificates := list
+  (list "iam-server" "iam-server" "iam" "iam.internal")
+  (list "hydra" "hydra-admin" "hydra" "hydra-admin.internal")
+  (list "cerbos" "pdp" "cerbos" "pdp.internal")
+  (list "iam" "iam")
+  (list "edge" "edge")
+  (list "worker" "revocation-worker")
+  (list "provision" "hydra-provisioner") }}
+{{- range include "sso.applications" . | fromJson }}
+  {{- /* A removed one gets no new certificate, and nobody else its name. */}}
+  {{- if ne (include "sso.state" .) "removed" }}
+    {{- $certificates = append $certificates (list (printf "app-%s" .serviceIdentity) .serviceIdentity) }}
+  {{- end }}
+{{- end }}
+{{- range $certificates }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  {{- include "sso.metadata" (list $root (index . 0)) | nindent 2 }}
+spec:
+  # The whole subject. The proxies compare it exactly.
+  commonName: {{ index . 1 | quote }}
+  secretName: {{ include "sso.name" (list $root (index . 0)) }}-tls
+  # Long, although the services take new ones by themselves: applications use copies that people make,
+  # and certificates.renewal.restart may be off. Six months are left for both.
+  duration: 8760h
+  renewBefore: 4380h
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  {{- if gt (len .) 2 }}
+  usages: [digital signature, server auth]
+  dnsNames: [{{ index . 3 }}, {{ include "sso.host" (list $root (index . 2)) }}]
+  {{- else }}
+  usages: [digital signature, client auth]
+  uris: [urn:sso:workload:{{ index . 1 }}]
+  {{- end }}
+  issuerRef: { name: {{ include "sso.name" (list $root "ca") }}, kind: Issuer }
+{{- end }}
+{{- end }}

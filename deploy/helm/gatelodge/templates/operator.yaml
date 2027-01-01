@@ -1,0 +1,54 @@
+# Offline administration. Never runs by itself: make a Job from it, use "kubectl exec -it" and delete
+# the Job. The pod only sleeps, because whatever a pod prints ends up in the cluster's logs, and these
+# commands print one-time codes.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  {{- include "sso.metadata" (list . "operator") | nindent 2 }}
+spec:
+  suspend: true
+  # Required, but never reached: there is no 31 February.
+  schedule: "0 0 31 2 *"
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 60
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            {{- include "sso.labels" (list . "operator") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          terminationGracePeriodSeconds: 1
+          {{- include "sso.pod" . | nindent 10 }}
+          containers:
+            - name: operator
+              image: {{ include "sso.image" . }}
+              args: [-e, await Bun.sleep(3_600_000)]
+              {{- include "sso.container" . | nindent 14 }}
+              env:
+                - { name: SSO_CONFIG, value: /run/sso/config/iam.json }
+                - { name: SSO_APPLICATIONS, value: /run/sso/config/applications.json }
+                - { name: SSO_OPERATOR_PASSWORD_FILE, value: /run/sso/secrets/password }
+              resources: {{ toJson .Values.resources.jobs }}
+              volumeMounts:
+                - { name: config, mountPath: /run/sso/config, readOnly: true }
+                - { name: tls, mountPath: /run/sso/tls, readOnly: true }
+                - { name: database-password, mountPath: /run/sso/secrets, readOnly: true }
+                - { name: database-ca, mountPath: /run/sso/database, readOnly: true }
+          volumes:
+            - name: config
+              configMap:
+                name: {{ include "sso.name" (list . "config") }}
+                items:
+                  - { key: iam.json, path: iam.json }
+                  - { key: applications.json, path: applications.json }
+            # The configuration names the CA. This job has no certificate of its own.
+            - name: tls
+              secret:
+                secretName: {{ include "sso.name" (list . "iam") }}-tls
+                defaultMode: 0440
+                items: [{ key: ca.crt, path: ca.crt }]
+            {{- include "sso.databasePassword" (list . "iam-operator") | nindent 12 }}
+            {{- include "sso.databaseCa" . | nindent 12 }}

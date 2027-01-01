@@ -1,0 +1,114 @@
+{{- define "sso.toDns" -}}
+- to: {{ toJson .Values.networkPolicy.dns }}
+  ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- end }}
+{{- define "sso.toDatabase" -}}
+- to: {{ toJson .Values.database.peers }}
+  ports: [{ port: {{ .Values.database.port }}, protocol: TCP }]
+{{- end }}
+{{- define "sso.peer" -}}
+podSelector:
+  matchLabels:
+    {{- include "sso.selector" . | nindent 4 }}
+{{- end }}
+{{- $root := . }}
+# Nothing goes in or out unless a rule below says so.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list . "deny") | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gatelodge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+{{- /* Who may talk to whom: caller, service, port. */}}
+{{- range list
+  (list "edge" "iam" 8446)
+  (list "edge" "hydra" 8444)
+  (list "iam" "hydra" 8444)
+  (list "iam" "hydra" 8445)
+  (list "worker" "hydra" 8445)
+  (list "provision" "hydra" 8445)
+  (list "iam" "cerbos" 8443) }}
+{{- $name := printf "%s-to-%s-%v" (index . 0) (index . 1) (index . 2) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list $root $name) | nindent 2 }}
+spec:
+  {{- include "sso.peer" (list $root (index . 0)) | nindent 2 }}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - {{- include "sso.peer" (list $root (index . 1)) | nindent 10 }}
+      ports: [{ port: {{ index . 2 }}, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list $root (printf "%s-from-%s-%v" (index . 1) (index . 0) (index . 2))) | nindent 2 }}
+spec:
+  {{- include "sso.peer" (list $root (index . 1)) | nindent 2 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {{- include "sso.peer" (list $root (index . 0)) | nindent 10 }}
+      ports: [{ port: {{ index . 2 }}, protocol: TCP }]
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list . "dns") | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gatelodge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      # They call nobody.
+      - { key: app.kubernetes.io/component, operator: NotIn, values: [cerbos, policy-check] }
+  policyTypes: [Egress]
+  egress:
+    {{- include "sso.toDns" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list . "database") | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gatelodge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - { key: app.kubernetes.io/component, operator: In, values: [iam, worker, hydra, operator] }
+  policyTypes: [Egress]
+  egress:
+    {{- include "sso.toDatabase" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list . "visitors") | nindent 2 }}
+spec:
+  {{- include "sso.peer" (list . "edge") | nindent 2 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 8443, protocol: TCP }]
+{{- with .Values.networkPolicy.applications }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list $root "applications") | nindent 2 }}
+spec:
+  {{- include "sso.peer" (list $root "iam") | nindent 2 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from: {{ toJson . }}
+      ports: [{ port: 8447, protocol: TCP }]
+{{- end }}

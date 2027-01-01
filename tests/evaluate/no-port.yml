@@ -1,0 +1,4 @@
+# The browser of the test sits next to the edge. Port 443 of this machine may belong to someone else.
+services:
+  edge:
+    ports: !reset []

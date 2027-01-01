@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One application of Gatelodge, in a values file of its own",
+  "$comment": "$defs is the same as in values.schema.json. The rules beside it are those of the catalog. They are not in the other file, because there they would also stop a recovery.",
+  "$defs": {
+    "minutes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^https://[^\\s?#*\\\\]+$"
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": ["enabled", "disabled", "removed"]
+        },
+        "confirmReturn": {
+          "type": "boolean"
+        },
+        "serviceIdentity": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "not": {
+            "enum": ["iam", "edge", "pdp", "hydra-admin", "hydra-provisioner", "revocation-worker"]
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "callbacks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/address"
+          }
+        },
+        "confirmed": {
+          "$ref": "#/$defs/address"
+        },
+        "launch": {
+          "$ref": "#/$defs/address"
+        },
+        "nonce": {
+          "enum": ["required", "optional"]
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "absoluteMinutes": {
+              "$ref": "#/$defs/minutes"
+            },
+            "idleMinutes": {
+              "$ref": "#/$defs/minutes"
+            },
+            "maxAuthenticationAgeMinutes": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "methods": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": ["passkey", "password"]
+              }
+            },
+            "requiresDeviceEvidence": {
+              "type": "boolean"
+            }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["kind", "key", "label"]
+          }
+        },
+        "actions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "required": ["serviceIdentity"],
+      "if": {
+        "properties": {
+          "state": {
+            "const": "removed"
+          }
+        },
+        "required": ["state"]
+      },
+      "else": {
+        "required": ["name", "callbacks"]
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["applications"],
+  "properties": {
+    "applications": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+        "not": {
+          "const": "admin"
+        }
+      },
+      "additionalProperties": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/application"
+          },
+          {
+            "not": {
+              "properties": {
+                "state": {
+                  "const": "removed"
+                },
+                "confirmReturn": {
+                  "const": true
+                }
+              },
+              "required": ["state", "confirmReturn"]
+            }
+          },
+          {
+            "properties": {
+              "name": {
+                "maxLength": 200
+              },
+              "policy": {
+                "properties": {
+                  "absoluteMinutes": {
+                    "type": "integer",
+                    "maximum": 43200
+                  },
+                  "idleMinutes": {
+                    "type": "integer",
+                    "maximum": 43200
+                  },
+                  "maxAuthenticationAgeMinutes": {
+                    "maximum": 43200
+                  }
+                }
+              },
+              "resources": {
+                "items": {
+                  "properties": {
+                    "id": {
+                      "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+                    },
+                    "kind": {
+                      "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                      "not": {
+                        "enum": ["application", "administration", "owner", "iam"]
+                      }
+                    },
+                    "key": {
+                      "maxLength": 200
+                    },
+                    "label": {
+                      "maxLength": 200
+                    }
+                  }
+                }
+              },
+              "actions": {
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                  "not": {
+                    "enum": ["application", "administration", "owner", "iam"]
+                  }
+                },
+                "additionalProperties": {
+                  "minItems": 1,
+                  "items": {
+                    "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

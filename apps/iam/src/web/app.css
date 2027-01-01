@@ -1,0 +1,324 @@
+body {
+  display: grid;
+  place-items: center;
+  padding: clamp(0.75rem, 4vmin, 3rem);
+  font: 1rem / 1.5 var(--text);
+}
+.pane {
+  width: min(100%, 36rem);
+  padding: clamp(1.5rem, 7vmin, 3rem);
+  background: var(--pane);
+  border: 1px solid var(--edge);
+  border-radius: 2.25rem;
+  box-shadow: 0 1.5rem 4rem rgb(4 10 18 / 0.3);
+  backdrop-filter: blur(28px) saturate(1.4);
+  overflow-wrap: anywhere;
+}
+/* Setting up an account shows more, so its pane is wider. */
+.pane:has(section) {
+  width: min(100%, 46rem);
+}
+header,
+h1,
+h1 ~ p,
+footer {
+  text-align: center;
+}
+header {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2rem;
+}
+header img {
+  display: block;
+  max-width: 14rem;
+  max-height: 3.5rem;
+}
+header span {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 0.7rem;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+header svg {
+  width: 1.6rem;
+}
+header strong {
+  font-size: 1.45rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(2rem, 1.7rem + 1.2vw, 2.4rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+h2 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+p {
+  margin: 0.5rem 0;
+  text-wrap: pretty;
+}
+main > p,
+.quiet,
+footer {
+  color: var(--quiet);
+}
+main > p strong {
+  color: var(--ink);
+}
+footer {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+a {
+  font-weight: 600;
+}
+form {
+  margin-top: 1.75rem;
+}
+form > label,
+.fields > label {
+  display: block;
+  font-weight: 600;
+}
+form > input,
+.fields > input {
+  width: 100%;
+  min-height: 3.25rem;
+  margin: 0.4rem 0 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--well);
+  color: inherit;
+  border: 1px solid var(--field);
+  border-radius: 0.9rem;
+  font: inherit;
+}
+button {
+  min-height: 3rem;
+  padding: 0.6rem 1.25rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--edge);
+  border-radius: 0.9rem;
+  font-weight: 600;
+}
+form button {
+  width: 100%;
+  min-height: 3.75rem;
+  font-size: 1.0625rem;
+}
+form .plain {
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+}
+button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+[aria-busy="true"] button:disabled,
+button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.methods {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1.75rem;
+  padding: 0;
+  border: 0;
+}
+.fields {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+.methods[hidden] {
+  display: none;
+}
+details {
+  margin-top: 0.75rem;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+}
+details[open] {
+  border-color: var(--field);
+}
+p + details {
+  margin-top: 1.5rem;
+}
+summary {
+  position: relative;
+  padding: 1.25rem 3.25rem 1.25rem 1.25rem;
+  border-radius: 1.15rem;
+  cursor: pointer;
+  list-style: none;
+}
+summary strong,
+summary small,
+.methods strong,
+.methods small {
+  display: block;
+}
+summary small,
+.methods small {
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+summary::after {
+  position: absolute;
+  top: calc(50% - 0.45rem);
+  right: 1.5rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border: solid var(--quiet);
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+details[open] > summary::after {
+  top: calc(50% - 0.15rem);
+  transform: rotate(225deg);
+}
+details form {
+  margin-top: 0;
+  padding: 0 1.25rem 1.25rem;
+}
+.hint {
+  margin: -0.5rem 0 1.5rem;
+}
+/* Dark on white whatever the theme, because many apps cannot read the reverse. */
+.qr {
+  display: block;
+  width: min(100%, 13rem);
+  margin: 1rem auto;
+  background: #ffffff;
+  fill: #000000;
+  border-radius: 0.75rem;
+}
+code {
+  color: var(--ink);
+  font-size: 1rem;
+}
+.methods label {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+  cursor: pointer;
+}
+.methods label:has(:checked) {
+  background: var(--chosen);
+  border-color: var(--field);
+}
+.methods label:has(:focus-visible) {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+/* A method the destination does not accept: an empty slot rather than a choice. */
+.methods label:has(:disabled) {
+  background: transparent;
+  color: var(--quiet);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.methods strong {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.methods small {
+  margin-top: 0.1rem;
+}
+.methods input {
+  flex: none;
+  appearance: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  border: 1px solid var(--field);
+  border-radius: 50%;
+  outline: none;
+  cursor: inherit;
+}
+.methods input:checked {
+  background: radial-gradient(circle, var(--ink) 0.36rem, transparent 0.41rem);
+  border-color: var(--ink);
+}
+.methods input:disabled {
+  visibility: hidden;
+}
+.notice {
+  margin-top: 1.75rem;
+  padding: 1.25rem;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+}
+.notice p {
+  margin: 0 0 1rem;
+}
+
+section li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+.notice button {
+  background: var(--well);
+  color: var(--ink);
+  border-color: var(--field);
+}
+main #status,
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+main > #status {
+  margin-top: 1rem;
+}
+
+@media (max-width: 34rem) {
+  .pane {
+    border-radius: 1.5rem;
+  }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .pane {
+    background: var(--pane-solid);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .pane {
+    background: var(--pane-solid);
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  /* Backgrounds are dropped here, so the browser draws its own radio button. */
+  .methods input {
+    appearance: auto;
+  }
+}

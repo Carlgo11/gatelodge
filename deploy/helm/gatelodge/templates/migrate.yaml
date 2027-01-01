@@ -1,0 +1,86 @@
+# Runs before everything else exists, so it uses nothing from this chart but its own network policy.
+{{- $hook := dict
+  "helm.sh/hook" "pre-install,pre-upgrade"
+  "helm.sh/hook-weight" "0"
+  "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list . "migrate") | nindent 2 }}
+  annotations: {{ set (deepCopy $hook) "helm.sh/hook-weight" "-1" | toJson }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sso.selector" (list . "migrate") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "sso.toDns" . | nindent 4 }}
+    {{- include "sso.toDatabase" . | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "sso.metadata" (list . "migrate-iam") | nindent 2 }}
+  # Last, because an earlier login service may not start any more after it.
+  annotations: {{ set (deepCopy $hook) "helm.sh/hook-weight" "1" | toJson }}
+spec:
+  backoffLimit: 0
+  # Ends by itself before Helm stops waiting and removes the network policy above.
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "sso.pod" . | nindent 6 }}
+      initContainers:
+        {{- include "sso.waitFor" (list . .Values.database.host .Values.database.port) | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "sso.image" . }}
+          args: [apps/iam/src/migrate.ts, migrations/iam]
+          {{- include "sso.container" . | nindent 10 }}
+          env:
+            - { name: MIGRATE_DB_HOST, value: {{ .Values.database.host }} }
+            - { name: MIGRATE_DB_PORT, value: {{ .Values.database.port | quote }} }
+            - { name: MIGRATE_DB_TLS, value: verify }
+            - { name: MIGRATE_DB_CA_FILE, value: /run/database/ca.crt }
+            - { name: MIGRATE_DB_PASSWORD_FILE, value: /run/secret/password }
+          resources: {{ toJson .Values.resources.jobs }}
+          volumeMounts:
+            - { name: database-password, mountPath: /run/secret, readOnly: true }
+            - { name: database-ca, mountPath: /run/database, readOnly: true }
+      volumes:
+        {{- include "sso.databasePassword" (list . "iam-migrate") | nindent 8 }}
+        {{- include "sso.databaseCa" . | nindent 8 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "sso.metadata" (list . "migrate-hydra") | nindent 2 }}
+  annotations: {{ toJson $hook }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "sso.labels" (list . "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "sso.pod" . | nindent 6 }}
+      initContainers:
+        {{- include "sso.waitFor" (list . .Values.database.host .Values.database.port) | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ .Values.images.hydra }}
+          args: [migrate, sql, up, --read-from-env, --yes]
+          {{- include "sso.container" . | nindent 10 }}
+          env:
+            {{- include "sso.hydraDatabase" . | nindent 12 }}
+          resources: {{ toJson .Values.resources.jobs }}
+          volumeMounts:
+            - { name: database-ca, mountPath: /run/database, readOnly: true }
+      volumes:
+        {{- include "sso.databaseCa" . | nindent 8 }}

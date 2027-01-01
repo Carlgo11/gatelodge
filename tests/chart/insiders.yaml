@@ -1,0 +1,76 @@
+# In the namespace of the installation. The neighbor has nothing. The insider gets past the network
+# policies, so that only the certificates are left to stop it.
+apiVersion: v1
+kind: Pod
+metadata: { name: neighbor, namespace: sso, labels: { app: neighbor } }
+spec:
+  terminationGracePeriodSeconds: 0
+  securityContext:
+    {
+      runAsNonRoot: true,
+      runAsUser: 65532,
+      fsGroup: 65532,
+      seccompProfile: { type: RuntimeDefault },
+    }
+  containers:
+    - name: curl
+      image: test/curl
+      imagePullPolicy: Never
+      command: [sleep, infinity]
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: unknown, namespace: sso }
+spec:
+  commonName: unknown
+  secretName: unknown-tls
+  usages: [digital signature, client auth]
+  uris: [urn:sso:workload:unknown]
+  issuerRef: { name: gatelodge-ca, kind: Issuer }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: let-insider-in, namespace: sso }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/instance: gatelodge } }
+  policyTypes: [Ingress]
+  ingress: [{ from: [{ podSelector: { matchLabels: { app: insider } } }] }]
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: insider, namespace: sso, labels: { app: insider } }
+spec:
+  terminationGracePeriodSeconds: 0
+  securityContext:
+    {
+      runAsNonRoot: true,
+      runAsUser: 65532,
+      fsGroup: 65532,
+      seccompProfile: { type: RuntimeDefault },
+    }
+  containers:
+    - name: curl
+      image: test/curl
+      imagePullPolicy: Never
+      # curl reads its own copies.
+      command: [sh, -c, mkdir /tmp/tls && cp -rL /secrets/. /tmp/tls && exec sleep infinity]
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      volumeMounts:
+        - { name: iam, mountPath: /secrets/iam }
+        - { name: iam-server, mountPath: /secrets/iam-server }
+        - { name: edge, mountPath: /secrets/edge }
+        - { name: worker, mountPath: /secrets/worker }
+        - { name: provision, mountPath: /secrets/provision }
+        - { name: demo, mountPath: /secrets/demo }
+        - { name: unknown, mountPath: /secrets/unknown }
+        - { name: foreign, mountPath: /secrets/foreign }
+  volumes:
+    - { name: iam, secret: { secretName: gatelodge-iam-tls } }
+    - { name: iam-server, secret: { secretName: gatelodge-iam-server-tls } }
+    - { name: edge, secret: { secretName: gatelodge-edge-tls } }
+    - { name: worker, secret: { secretName: gatelodge-worker-tls } }
+    - { name: provision, secret: { secretName: gatelodge-provision-tls } }
+    - { name: demo, secret: { secretName: gatelodge-app-demo-tls } }
+    - { name: unknown, secret: { secretName: unknown-tls } }
+    - { name: foreign, secret: { secretName: foreign-tls } }

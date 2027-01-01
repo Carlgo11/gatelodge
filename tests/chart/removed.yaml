@@ -1,0 +1,5 @@
+# What is left of the application in upgrade.yaml once it is removed.
+applications:
+  wiki:
+    serviceIdentity: wiki
+    state: removed

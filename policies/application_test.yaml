@@ -1,0 +1,25 @@
+name: application
+principals:
+  admitted:
+    { id: admitted, roles: [authenticated], attr: { actionsHere: [open], boundProof: false } }
+  proofOnly: { id: proofOnly, roles: [authenticated], attr: { actionsHere: [], boundProof: true } }
+  noFacts: { id: noFacts, roles: [authenticated] }
+  otherRole: { id: otherRole, roles: [owner], attr: { actionsHere: [open], boundProof: true } }
+resources:
+  demo:
+    {
+      id: demo,
+      kind: application,
+      policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+    }
+tests:
+  - name: admission needs the exact fact
+    input:
+      principals: [admitted, proofOnly, noFacts, otherRole]
+      resources: [demo]
+      actions: [open, read]
+    expected:
+      - { principal: admitted, resource: demo, actions: { open: EFFECT_ALLOW, read: EFFECT_DENY } }
+      - { principal: proofOnly, resource: demo, actions: { open: EFFECT_DENY, read: EFFECT_DENY } }
+      - { principal: noFacts, resource: demo, actions: { open: EFFECT_DENY, read: EFFECT_DENY } }
+      - { principal: otherRole, resource: demo, actions: { open: EFFECT_DENY, read: EFFECT_DENY } }

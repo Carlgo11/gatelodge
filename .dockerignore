@@ -1,0 +1,11 @@
+# Nothing goes in unless it is named here. The working tree can hold live keys and private notes.
+*
+!package.json
+!bun.lock
+!LICENSE
+!apps/*/package.json
+!apps/iam/src
+!apps/ssoctl/src
+!policies
+!deploy/dev/postgres/init.sh
+!migrations/iam

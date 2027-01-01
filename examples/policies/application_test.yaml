@@ -1,0 +1,174 @@
+name: "application with signals"
+principals:
+  office:
+    id: "office"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T09:00:00Z",
+            "local": { "weekday": 1, "hour": 10, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T05:00:00Z" },
+            "country": { "code": "SE" },
+            "device": { "managed": true },
+          },
+      }
+  nightOld:
+    id: "nightOld"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T21:00:00Z",
+            "local": { "weekday": 1, "hour": 22, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T05:00:00Z" },
+            "country": { "code": "SE" },
+            "device": { "managed": true },
+          },
+      }
+  nightFresh:
+    id: "nightFresh"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T21:00:00Z",
+            "local": { "weekday": 1, "hour": 22, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T20:58:00Z" },
+            "country": { "code": "SE" },
+            "device": { "managed": true },
+          },
+      }
+  abroad:
+    id: "abroad"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T09:00:00Z",
+            "local": { "weekday": 1, "hour": 10, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T09:00:00Z" },
+            "country": { "code": "US" },
+            "device": { "managed": true },
+          },
+      }
+  unmanaged:
+    id: "unmanaged"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T09:00:00Z",
+            "local": { "weekday": 1, "hour": 10, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T09:00:00Z" },
+            "country": { "code": "SE" },
+            "device": { "managed": false },
+          },
+      }
+  noCountry:
+    id: "noCountry"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T09:00:00Z",
+            "local": { "weekday": 1, "hour": 10, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T09:00:00Z" },
+            "device": { "managed": true },
+          },
+      }
+  noDevice:
+    id: "noDevice"
+    roles:
+      - "authenticated"
+    attr:
+      {
+        "actionsHere": ["open"],
+        "boundProof": false,
+        "signals":
+          {
+            "now": "2030-01-07T09:00:00Z",
+            "local": { "weekday": 1, "hour": 10, "minute": 0, "zone": "Europe/Stockholm" },
+            "signIn": { "method": "passkey", "time": "2030-01-07T09:00:00Z" },
+            "country": { "code": "SE" },
+          },
+      }
+  noSignals:
+    id: "noSignals"
+    roles:
+      - "authenticated"
+    attr: { "actionsHere": ["open"], "boundProof": true }
+resources:
+  demo:
+    {
+      "id": "demo",
+      "kind": "application",
+      "policyVersion": "example_1_1353c7455ad3c9498e9bf57fa5b67078b6f41cd3711725f695225f402de21fbf",
+    }
+tests:
+  - name: "where, when and on what"
+    input:
+      {
+        "principals":
+          [
+            "office",
+            "nightOld",
+            "nightFresh",
+            "abroad",
+            "unmanaged",
+            "noCountry",
+            "noDevice",
+            "noSignals",
+          ],
+        "resources": ["demo"],
+        "actions": ["open"],
+      }
+    expected:
+      - principal: "office"
+        resource: "demo"
+        actions: { "open": "EFFECT_ALLOW" }
+      - principal: "nightOld"
+        resource: "demo"
+        actions: { "open": "EFFECT_DENY" }
+      - principal: "nightFresh"
+        resource: "demo"
+        actions: { "open": "EFFECT_ALLOW" }
+      - principal: "abroad"
+        resource: "demo"
+        actions: { "open": "EFFECT_DENY" }
+      - principal: "unmanaged"
+        resource: "demo"
+        actions: { "open": "EFFECT_DENY" }
+      - principal: "noCountry"
+        resource: "demo"
+        actions: { "open": "EFFECT_DENY" }
+      - principal: "noDevice"
+        resource: "demo"
+        actions: { "open": "EFFECT_DENY" }
+      - principal: "noSignals"
+        resource: "demo"
+        actions: { "open": "EFFECT_DENY" }

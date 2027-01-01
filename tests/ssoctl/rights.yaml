@@ -1,0 +1,63 @@
+# The rights docs/operations/ssoctl.md names, for people who have nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: owner-commands, namespace: sso }
+rules:
+  - { apiGroups: [batch], resources: [cronjobs], verbs: [get] }
+  - { apiGroups: [batch], resources: [jobs], verbs: [create, get, delete] }
+  - { apiGroups: [""], resources: [pods], verbs: [get, list] }
+  - { apiGroups: [""], resources: [pods/exec], verbs: [create] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: preflight, namespace: sso }
+rules:
+  - { apiGroups: [batch], resources: [jobs], verbs: [create, get, delete] }
+  - { apiGroups: [""], resources: [pods], verbs: [get, list] }
+  - { apiGroups: [""], resources: [pods/exec], verbs: [create] }
+  - { apiGroups: [""], resources: [configmaps, secrets], verbs: [get] }
+  - { apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [create, delete] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: status, namespace: sso }
+rules:
+  - { apiGroups: [apps], resources: [deployments], verbs: [list] }
+  - { apiGroups: [batch], resources: [jobs], verbs: [list] }
+  - { apiGroups: [""], resources: [pods, events], verbs: [get, list] }
+  - { apiGroups: [""], resources: [pods/log, configmaps, secrets, services], verbs: [get] }
+  - { apiGroups: [cert-manager.io], resources: [certificates], verbs: [list] }
+---
+apiVersion: v1
+kind: List
+items:
+  - { apiVersion: v1, kind: ServiceAccount, metadata: { name: owner-commands, namespace: sso } }
+  - { apiVersion: v1, kind: ServiceAccount, metadata: { name: preflight, namespace: sso } }
+  - { apiVersion: v1, kind: ServiceAccount, metadata: { name: nobody, namespace: sso } }
+  - { apiVersion: v1, kind: ServiceAccount, metadata: { name: status, namespace: sso } }
+  - { apiVersion: v1, kind: ServiceAccount, metadata: { name: operate, namespace: sso } }
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: owner-commands, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: owner-commands }
+    subjects: [{ kind: ServiceAccount, name: owner-commands, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: preflight, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: preflight }
+    subjects: [{ kind: ServiceAccount, name: preflight, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: status, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: status }
+    subjects: [{ kind: ServiceAccount, name: status, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: operate-status, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: status }
+    subjects: [{ kind: ServiceAccount, name: operate, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: operate-owner-commands, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: owner-commands }
+    subjects: [{ kind: ServiceAccount, name: operate, namespace: sso }]

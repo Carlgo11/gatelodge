@@ -1,0 +1,57 @@
+name: project
+principals:
+  reader: { id: reader, roles: [authenticated], attr: { actionsHere: [read], boundProof: true } }
+  staleDeployer:
+    {
+      id: staleDeployer,
+      roles: [authenticated],
+      attr: { actionsHere: [read, deploy], boundProof: false },
+    }
+  deployer:
+    {
+      id: deployer,
+      roles: [authenticated],
+      attr: { actionsHere: [read, deploy], boundProof: true },
+    }
+  noFacts: { id: noFacts, roles: [authenticated] }
+  otherRole:
+    { id: otherRole, roles: [owner], attr: { actionsHere: [read, deploy], boundProof: true } }
+resources:
+  staging:
+    {
+      id: staging,
+      kind: project,
+      policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+    }
+tests:
+  - name: exact actions with current evidence
+    input:
+      principals: [reader, staleDeployer, deployer, noFacts, otherRole]
+      resources: [staging]
+      actions: [read, deploy, delete]
+    expected:
+      - {
+          principal: reader,
+          resource: staging,
+          actions: { read: EFFECT_ALLOW, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+        }
+      - {
+          principal: staleDeployer,
+          resource: staging,
+          actions: { read: EFFECT_ALLOW, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+        }
+      - {
+          principal: deployer,
+          resource: staging,
+          actions: { read: EFFECT_ALLOW, deploy: EFFECT_ALLOW, delete: EFFECT_DENY },
+        }
+      - {
+          principal: noFacts,
+          resource: staging,
+          actions: { read: EFFECT_DENY, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+        }
+      - {
+          principal: otherRole,
+          resource: staging,
+          actions: { read: EFFECT_DENY, deploy: EFFECT_DENY, delete: EFFECT_DENY },
+        }

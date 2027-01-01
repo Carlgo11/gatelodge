@@ -1,0 +1,142 @@
+# Settings for Gatelodge. docs/deployment/install.md explains the steps. Values marked "required" have no
+# default. Passwords and keys never belong here: they stay in the Secrets named below.
+
+# Runs nothing but the migrations and the policy service, so that a restored database can be made
+# safe before anyone reaches it. See docs/operations/backup-restore.md.
+stopped: false
+
+image:
+  repository: gatelodge
+  # Required. A released chart has it filled in.
+  digest: ""
+# Secrets for a private registry, as [{ name: registry }].
+imagePullSecrets: []
+
+# Required. Three different names. No other site may sit below the login host.
+hosts:
+  issuer: ""
+  login: ""
+  admin: ""
+  # An upgrade refuses another login or issuer host, unless it is named here. See
+  # docs/deployment/upgrade.md for what breaks.
+  confirmChange: []
+
+# Existing Secrets, as made by deploy/helm/create-secrets.sh.
+secrets:
+  # Passwords: iam-migrate, iam-runtime, iam-operator, iam-worker, hydra.
+  database: gatelodge-database
+  # Keys: hydra-system, hydra-cookie, password-key.
+  keys: gatelodge-keys
+  # One entry for each clientId, and one for the portal called admin.
+  clients: gatelodge-clients
+
+database:
+  # Required. The name in the server's certificate.
+  host: ""
+  port: 5432
+  # Required. A Secret with the CA of the server's certificate in ca.crt.
+  caSecret: ""
+  # Required. Where the database is, as NetworkPolicy peers: [{ ipBlock: { cidr: 192.0.2.10/32 } }]
+  peers: []
+
+edge:
+  # Required. A kubernetes.io/tls Secret that is valid for the three hosts.
+  tlsSecret: ""
+  service:
+    # LoadBalancer or ClusterIP.
+    type: LoadBalancer
+    annotations: {}
+  # Attempt limits count by visitor address. Only if something in front of the edge hides it: say how
+  # it passes the address on, and exactly which addresses to believe.
+  visitorAddress:
+    # connection, proxy-protocol or x-forwarded-for.
+    from: connection
+    trustedCidrs: []
+
+certificates:
+  # false: make the Secrets listed in docs/operations/certificates.md yourself.
+  certManager: true
+  # What the login service and the worker do once their certificate, the private CA or the CA of the
+  # database has changed and the new files are usable. nginx always takes new ones without a restart.
+  renewal:
+    # They end, and Kubernetes starts them again. false: restart them yourself after each renewal.
+    restart: true
+    # At a random time within these minutes, from 0 to 1440. At once if the private CA has another key.
+    withinMinutes: 30
+
+networkPolicy:
+  # Who may ask for access decisions on port 8447, as NetworkPolicy peers. Nobody by default.
+  applications: []
+  # The cluster's DNS service.
+  dns:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+      podSelector: { matchLabels: { k8s-app: kube-dns } }
+
+# Applications people sign in to, by client ID. Best in a file of its own for each, given with another
+# -f. See docs/administration/applications.md. After a change, run "operator register-applications".
+# For example:
+#   wiki:
+#     serviceIdentity: wiki
+#     name: Wiki
+#     callbacks: [https://wiki.example.com/auth/callback]
+#     launch: https://wiki.example.com/
+#     policy: { absoluteMinutes: 480, idleMinutes: 30 }
+#     resources: [{ kind: project, key: staging, label: Staging }]
+#     actions: { project: [read, deploy] }
+# "state: disabled" closes one for now and "state: removed" for good. Keep the file of a removed one: it
+# also keeps the application closed after an older backup is restored.
+applications: {}
+# Client IDs of removed applications whose file you deleted. An upgrade without the file is refused, unless
+# it is named here. See docs/administration/applications.md for how long to keep one.
+confirmForget: []
+
+# Limits of the administration portal's own sessions.
+portal:
+  absoluteMinutes: 480
+  idleMinutes: 30
+
+# Limits of the sign-in session that applications share.
+sessions:
+  absoluteMinutes: 480
+  idleMinutes: 30
+
+# Lets applications accept a password together with an authenticator app.
+passwords:
+  enabled: false
+
+# For policies that weigh the time of day.
+timeZone: UTC
+# How many decisions one application may ask for each minute.
+checksPerMinute: 3000
+# The look of the sign-in pages: name, appearance, colors, messages and a logo. See docs/administration/branding.md.
+# The logo is { type: svg, data: "..." }, with an SVG, PNG or WebP file of at most 96 KB in base64.
+branding: {}
+
+policies:
+  # The version written in the files, made by packing them. It is checked before anything changes.
+  # Names like r1 belong to the policies of this project. See docs/administration/policies.md.
+  version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+  # Replaces the files that come with the chart, all of them. Example: application.yaml: "..."
+  files: {}
+  # For when policies lock everyone out. Uses the recovery policies of this project in place of
+  # everything above: owners can open the portal, and nothing else opens.
+  recovery: false
+  # An upgrade refuses to replace your own files by those of this project, unless this is true.
+  dropOwn: false
+
+# Third-party images, always by digest.
+images:
+  nginx: docker.io/library/nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652
+  hydra: docker.io/oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
+  cerbos: docker.io/cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4
+
+resources:
+  iam: { requests: { cpu: 50m, memory: 192Mi } }
+  worker: { requests: { cpu: 10m, memory: 96Mi } }
+  hydra: { requests: { cpu: 25m, memory: 96Mi } }
+  cerbos: { requests: { cpu: 25m, memory: 96Mi } }
+  nginx: { requests: { cpu: 10m, memory: 32Mi } }
+  # The check of the policies and settings, before the upgrade and before each start of the policy service.
+  check: { requests: { cpu: 10m, memory: 96Mi }, limits: { memory: 256Mi } }
+  # Migrations, provisioning and the operator.
+  jobs: { requests: { cpu: 10m, memory: 96Mi } }
