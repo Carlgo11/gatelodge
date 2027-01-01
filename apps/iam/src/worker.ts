@@ -68,7 +68,7 @@ export async function deliverNext(
   const { sql, runtime } = context;
   const now = runtime.now();
   const [work] = await sql`UPDATE iam.outbox
-    SET attempts = attempts + 1, due_at = ${after(now, LEASE)}
+    SET attempts = least(greatest(attempts, 0), 1000) + 1, due_at = ${after(now, LEASE)}
     WHERE id = coalesce(
       -- What ends access comes before what only tidies up, however much of that waits.
       (SELECT id FROM iam.outbox WHERE event_type <> 'consent.ended'

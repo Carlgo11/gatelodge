@@ -148,7 +148,8 @@ export interface Login {
   correlationId: string;
   now: Date;
   principalId: string;
-  epoch: number;
+  /** The database counts further than a number here can. */
+  epoch: string;
   accountExpiresAt: Date | null;
   credentialId: string;
   eventId: string;

@@ -175,7 +175,7 @@ The service has already ended the sessions and denies access. Only the issuer ha
    ```
 
 2. Repair the connection. Often Hydra is down, or a certificate has ended.
-3. Run `ssoctl retry-revocations`.
+3. Run `ssoctl retry-revocations`. It also helps if a removed person can't be erased for more than an hour.
 
 Applications that never ask this service keep their own sessions until those end. That is [their limit](../integrations/requirements.md#limits-of-clients-that-only-speak-oidc), not a failure here.
 

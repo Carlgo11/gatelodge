@@ -434,7 +434,7 @@ async function authenticate<T>(
         WHERE id = ${known.id} AND revoked_at IS NULL
           AND (counter < ${newCounter} OR (counter = 0 AND ${newCounter} = 0)) RETURNING id`;
         const [principal] = await tx<
-          { id: string; session_epoch: number; expires_at: Date | null }[]
+          { id: string; session_epoch: string; expires_at: Date | null }[]
         >`
         SELECT p.id, p.session_epoch, p.expires_at FROM iam.principals p
         WHERE p.id = ${known.principal_id} AND p.state = 'active' AND (p.expires_at IS NULL OR p.expires_at > ${now})

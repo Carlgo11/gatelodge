@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { connectDatabase } from "../../apps/iam/src/database.ts";
 import {
+  distrustRestored,
   initialize,
   invite,
   recoverOwner,
@@ -102,6 +103,19 @@ describe("I05 the service cannot block owner recovery", () => {
     await db.force("UPDATE iam.principals SET state = 'suspended', expires_at = '2020-01-01'");
     const { secret } = await recoverOwner(db.operator, "owner@example.test", REASON);
     expect(await outcome(redeem(db.runtime, secret))).toBe("succeeded");
+  });
+
+  test("counters that were driven up to where integers end stop neither recovery nor a restore", async () => {
+    await owner();
+    const END = 2147483647;
+    await db.force(`UPDATE iam.principals SET version = ${END}, session_epoch = ${END}`);
+    const { secret } = await recoverOwner(db.operator, "owner@example.test", REASON);
+    const { session } = await redeem(db.runtime, secret);
+    const key = new SoftAuthenticator();
+    await folk.enroll(session, key);
+    await finishEnrollment(db.runtime, session);
+    expect(await resolveSession(db.runtime, await folk.login(key))).not.toBeNull();
+    expect(await outcome(distrustRestored(db.operator))).toBe("succeeded");
   });
 
   test("an active owner and a pristine installation stay recoverable", async () => {

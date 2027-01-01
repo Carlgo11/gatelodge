@@ -1,16 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { openApplication, type Policy } from "../../apps/iam/src/access.ts";
 import { prepareChange } from "../../apps/iam/src/changes.ts";
 import { eraseWithin, invite } from "../../apps/iam/src/enrollment.ts";
+import { retryFailedWork } from "../../apps/iam/src/outbox.ts";
 import { PolicyUnavailable } from "../../apps/iam/src/policy.ts";
 import { applyCatalog, registerApplication } from "../../apps/iam/src/registry.ts";
 import { takeOutOfService } from "../../apps/iam/src/sessions.ts";
+import { readStatus } from "../../apps/iam/src/status.ts";
 import { deliverNext } from "../../apps/iam/src/worker.ts";
 import { freshDatabase, outcome } from "./database.ts";
 import { people } from "./people.ts";
 import { undoOf } from "./undo.ts";
 import { PORTAL, world } from "./world.ts";
 
+const MIGRATIONS = join(import.meta.dir, "../../migrations/iam");
 const ROLES = ["admin", "editor"].map((key) => ({ kind: "role", key, label: key }));
 const ALL = { name: "name", email: "email", groups: "roles" } as const;
 let db: Awaited<ReturnType<typeof freshDatabase>>;
@@ -203,6 +207,16 @@ describe("CL4 what the issuer keeps is deleted", () => {
     endPerson: async (subject: string) => void ended.push(subject),
     endConsent: async (id: string) => void ended.push(id),
   };
+  /** The database dates an entry by its own clock, which is not that of the test. */
+  const queued = () =>
+    db.root`UPDATE iam.outbox SET queued_at = created_at
+      WHERE queued_at < created_at AND created_at < '2100-01-01'`;
+  const erase = async () => {
+    await queued();
+    return outcome(
+      db.runtime.sql.begin((tx) => eraseWithin(tx, db.clock.now(), w.boss.id, w.robin.id)),
+    );
+  };
   const deliverAll = async () => {
     ended.length = 0;
     while ((await deliverNext(db.worker, issuer)) !== "idle");
@@ -261,8 +275,6 @@ describe("CL4 what the issuer keeps is deleted", () => {
     await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "removed");
     await db.root`UPDATE iam.outbox SET failed_at = now(), attempts = 10 WHERE id =
       (SELECT id FROM iam.outbox WHERE event_type = 'principal.access_ended' ORDER BY due_at LIMIT 1)`;
-    const erase = () =>
-      outcome(db.runtime.sql.begin((tx) => eraseWithin(tx, db.clock.now(), w.boss.id, w.robin.id)));
     expect(await erase()).toBe("issuer_remembers");
     db.clock.advance(12 * 60_000);
     await deliverAll();
@@ -273,14 +285,49 @@ describe("CL4 what the issuer keeps is deleted", () => {
     await member();
     await open();
     await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "removed");
-    const erase = () =>
-      outcome(db.runtime.sql.begin((tx) => eraseWithin(tx, db.clock.now(), w.boss.id, w.robin.id)));
     expect(await erase()).toBe("issuer_remembers");
     expect(await deliverAll()).toEqual([w.robin.id]);
     // The issuer may still store one that was on its way.
     expect(await erase()).toBe("issuer_remembers");
     db.clock.advance(12 * 60_000);
     expect(await deliverAll()).toEqual([w.robin.id]);
+    expect(await erase()).toBe("succeeded");
+  });
+
+  /** What the login service itself may write. */
+  const plant = (at: string) =>
+    db.runtime.sql`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
+      VALUES ('consent.ended', ${{ principalId: w.robin.id, consentId: "planted" }}, ${at}, ${at})`;
+
+  test("a date that the service made up does not keep anybody from being erased", async () => {
+    await expect(
+      db.runtime.sql`INSERT INTO iam.outbox (event_type, payload, created_at, due_at, queued_at)
+        VALUES ('x', '{}', now(), now(), now())`,
+    ).rejects.toThrow("permission denied");
+    for (const at of ["9999-01-01", "infinity"]) await plant(at).catch(() => {});
+    await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "removed");
+    await deliverAll();
+    db.clock.advance(12 * 60_000);
+    await deliverAll();
+    expect(await erase()).toBe("succeeded");
+  });
+
+  test("the operator frees someone for whom nothing is left that could end what blocks it", async () => {
+    await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "removed");
+    await deliverAll();
+    db.clock.advance(12 * 60_000);
+    await deliverAll();
+    await plant("infinity");
+    await db.root`UPDATE iam.outbox SET queued_at = ${db.clock.now()} WHERE payload->>'consentId' = 'planted'`;
+    expect(await erase()).toBe("issuer_remembers");
+    const failed = async () => (await readStatus(db.operator, MIGRATIONS)).deliveries.failed;
+    expect(await failed()).toBe(1);
+    expect(await retryFailedWork(db.operator)).toBe(1);
+    expect(await failed()).toBe(0);
+    await deliverAll();
+    db.clock.advance(12 * 60_000);
+    await deliverAll();
+    expect(await retryFailedWork(db.operator)).toBe(0);
     expect(await erase()).toBe("succeeded");
   });
 });

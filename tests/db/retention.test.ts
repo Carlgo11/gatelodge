@@ -32,6 +32,15 @@ test("A05 a change is deleted a year after it was made, or 90 days after nobody 
   expect(await deleteOldChanges(db.worker)).toBe(0);
 });
 
+test("A05 a date at the end of time keeps no other record from being deleted", async () => {
+  await add("made.old", "2 years", "2 years");
+  await add("unmade.far", "1 day");
+  await db.force(`UPDATE iam.changes SET expires_at = '294276-12-31 23:59:59.999999+00'
+    WHERE type = 'unmade.far'`);
+  expect(await deleteOldChanges(db.worker)).toBe(1);
+  expect(await left()).toEqual(["unmade.far"]);
+});
+
 test("A05 the database refuses to delete a recent change, and to let the service delete any", async () => {
   await add("made.young", "1 day", "1 day");
   await add("unmade.young", "1 day");

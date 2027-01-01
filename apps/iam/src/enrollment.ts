@@ -1,5 +1,5 @@
 import { audit, auditRefusal, type EventType } from "./audit.ts";
-import { enqueue, requeueFailed } from "./outbox.ts";
+import { enqueue, setAside } from "./outbox.ts";
 import { readLoaded } from "./restored.ts";
 import {
   after,
@@ -270,10 +270,10 @@ export async function distrustRestored(
             WHEN state = 'suspended' THEN state ELSE 'pending' END
         WHERE state <> 'removed' RETURNING id`;
       await tx`UPDATE iam.installation SET recovery_epoch = recovery_epoch + 1`;
+      await setAside(tx);
       // The issuer was restored as well and may remember anyone, also whoever was removed.
       for (const { id } of people)
         await enqueue(tx, now, { type: "principal.access_ended", principalId: id });
-      await requeueFailed(tx, now);
       const count = affected.length;
       const suspended = people.filter((person) => person.suspended_owner);
       const ids = suspended.map(({ id }) => id);
@@ -535,10 +535,10 @@ export async function eraseWithin(
   // Each sign-in with a name or address leaves them at the issuer, which may store them up to eleven
   // minutes later. They are gone once that consent was ended, or everything of the person after that.
   const [kept] = await tx`SELECT 1 FROM iam.deliveries c WHERE c.principal = ${principalId}
-      AND c.event_type = 'consent.ended' AND NOT c.delivered
+      AND c.event_type = 'consent.ended' AND c.delivered_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM iam.deliveries e WHERE e.principal = ${principalId}
         AND e.event_type = 'principal.access_ended'
-        AND e.delivered_at >= c.created_at + interval '11 minutes') LIMIT 1`;
+        AND e.delivered_at >= c.queued_at + interval '11 minutes') LIMIT 1`;
   if (kept) throw new Refused("issuer_remembers");
   const name = `Erased person ${principalId.slice(0, 8)}`;
   const [erased] = await tx`UPDATE iam.principals SET display_name = ${name}, email = ${ERASED},
@@ -563,7 +563,7 @@ export async function redeem(
       await tx`SELECT 1 FROM iam.invitations WHERE digest = ${digestOf(invitation)} FOR UPDATE`;
       const now = runtime.now();
       const [redeemed] = await tx<
-        { id: string; session_epoch: number; expires_at: Date | null; purpose: Purpose }[]
+        { id: string; session_epoch: string; expires_at: Date | null; purpose: Purpose }[]
       >`
       UPDATE iam.invitations i SET redeemed_at = ${now} FROM iam.principals p
       WHERE i.digest = ${digestOf(invitation)} AND i.redeemed_at IS NULL AND i.revoked_at IS NULL

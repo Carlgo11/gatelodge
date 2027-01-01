@@ -789,6 +789,7 @@ test("an installation without states goes through the new migration, and registe
     "0025_owner_passkeys.sql",
     "0026_policy_history.sql",
     "0027_claims.sql",
+    "0028_dates.sql",
   ];
   for (const name of newer.toReversed()) await db.root.unsafe(await undoOf(name));
   // Whoever turned the portal off meant it.
@@ -796,7 +797,7 @@ test("an installation without states goes through the new migration, and registe
   // It is as it was: nothing of the new version is left in the way.
   await grantAgain(db.runtime.sql, team.groupId, w.production);
   const pending = await readStatus(db.operator, MIGRATIONS);
-  expect(pending.pendingMigrations).toBe(4);
+  expect(pending.pendingMigrations).toBe(5);
   const contents = async () => {
     const rows = await db.root`SELECT client_id, enabled, name FROM iam.applications ORDER BY 1`;
     const [counts] = await db.root`SELECT (SELECT count(*)::int FROM iam.grants) AS grants,
@@ -876,6 +877,15 @@ test("the status names no person and counts what waits", async () => {
     owners: { active: 1, recovering: 0, bootstrapPending: false },
     deliveries: { waiting: 0, failed: 0, oldestWaitingSince: null },
   });
+  // The login service writes these dates, so none of them may take the answer away.
+  for (const at of ["-infinity", "0044-03-15 BC", "10000-01-01", "294276-12-31", "infinity"]) {
+    await db.runtime.sql`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
+      VALUES ('principal.access_ended', '{}', ${at}::text::timestamptz, '2000-01-01')`;
+    const { deliveries } = await readStatus(db.operator, MIGRATIONS);
+    expect(deliveries.waiting, at).toBe(1);
+    expect(deliveries.oldestWaitingSince, at).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+    await db.root`DELETE FROM iam.outbox`;
+  }
   const folder = await mkdtemp(join(tmpdir(), "newer-"));
   await cp(MIGRATIONS, folder, { recursive: true });
   await Bun.write(join(folder, "9999_later.sql"), "SELECT 1");

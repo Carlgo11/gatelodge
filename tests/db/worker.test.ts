@@ -209,6 +209,18 @@ test("failed work names itself in the log, and the operator can queue it again",
   expect(audited).toHaveLength(1);
 });
 
+test("a count at its end is given up like any other, and holds nothing up", async () => {
+  await signOut("first");
+  await onlyFirst();
+  await db.root`UPDATE iam.outbox SET attempts = 2147483647`;
+  db.clock.advance(1000);
+  await signOut("second");
+  expect([await deliver(), await deliver()]).toEqual(["failed", "delivered"]);
+  expect(calls).toEqual(["sid second"]);
+  expect(await retryFailedWork(db.operator)).toBe(1);
+  expect(await deliver()).toBe("delivered");
+});
+
 test("failures back off, then stay visible as failed, and never block other work", async () => {
   await signOut("broken");
   await onlyFirst();

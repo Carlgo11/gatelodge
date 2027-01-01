@@ -24,7 +24,7 @@ Never put the issuer or the login host behind something that needs this issuer t
 | The longest time of a sign-in has passed | Nothing more, it has ended by itself | The consents given under it, if they held [a name, an address or roles](integrations/claims.md) |
 | Access to one application ended | The next check or sign-in there is denied | Nothing |
 
-The worker tries 10 times over about 36 minutes with growing pauses, then marks the entry as failed. The portal's audit page shows that, and `operator retry-revocations` queues it again. Until delivery Hydra may still remember a login. That gives no access, because IAM requires a live session of its own.
+The worker tries 10 times over about 36 minutes with growing pauses, then marks the entry as failed. The portal's audit page shows that, and `operator retry-revocations` queues it again. It also ends the sign-ins of removed people who can't be erased because nothing else would end them. Until delivery Hydra may still remember a login. That gives no access, because IAM requires a live session of its own.
 
 Every entry but the end of a single consent is delivered again after 11 minutes, because Hydra stores a login only when the browser returns to it. This relies on `login_consent_request` in Hydra's settings being 10 minutes or less, so do not raise it. Someone who is let back in within that time may be asked to sign in once more.
 
@@ -44,7 +44,7 @@ Measured on Hydra v26.2.0 by `bun run test:e2e`, and signing keys by `bun run te
 - After a login ends, a silent request fails with `login_required`, but its access token keeps working. Ending the person's consents revokes the token, and so does using its authorization code twice.
 - Ending a login that was accepted but not yet stored has no effect. After `login_consent_request` has passed, nothing is stored.
 - ID tokens are signed with the newest private key of the set `hydra.openid.id-token`. A key signs from the moment it is added, and older ones stay published until deleted. A public half added alone is published and does not sign.
-- With opaque access tokens Hydra still makes and publishes a key in `hydra.jwt.access-token`. Nothing is signed with it, and deleting signing keys does not revoke access tokens.
+- With opaque access tokens Hydra still makes and publishes a key in `hydra.jwt.access-token`. Nothing is signed with it, but applications trust it like the other, because both are in one list. So whoever replaces the keys after a leak deletes both sets. That does not revoke access tokens.
 - An `id_token_hint` at sign-out is refused unless the key that signs now made it, also while its own key is still published. No route here offers sign-out at the issuer.
 - When a whole set is deleted, Hydra makes a new key the next time it needs one.
 - The admin API and the `hydra` command return private keys, also when a key is created, unless the command gets `--public`. This version refuses the setting `jwks.admin_api.expose_private_keys`.
@@ -58,7 +58,7 @@ Measured on Hydra v26.2.0 by `bun run test:e2e`, and signing keys by `bun run te
 
 ## Not built yet
 
-- Email address, name or groups in the token, and any scope but `openid`.
+- Any scope but `openid`. Names, addresses and roles [come without one](integrations/claims.md).
 - Refresh tokens and back-channel logout.
 - Sign-in through another identity provider.
 

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { join } from "node:path";
 import { check } from "../../apps/iam/src/access.ts";
+import { signOutStates } from "../../apps/iam/src/directory.ts";
 import {
   distrustRestored,
   invite,
@@ -11,12 +13,15 @@ import { finishEnrollment } from "../../apps/iam/src/passkeys.ts";
 import { signInWithPassword } from "../../apps/iam/src/passwords.ts";
 import { readLoaded } from "../../apps/iam/src/restored.ts";
 import { resolveSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
+import { readStatus } from "../../apps/iam/src/status.ts";
+import { deliverNext } from "../../apps/iam/src/worker.ts";
 import { SoftAuthenticator, LOGIN_SITE as site } from "./authenticator.ts";
 import { freshDatabase, outcome } from "./database.ts";
 import { anotherOwner } from "./owners.ts";
 import { PASSWORD, people, vault } from "./people.ts";
 import { world } from "./world.ts";
 
+const MIGRATIONS = join(import.meta.dir, "../../migrations/iam");
 let db: Awaited<ReturnType<typeof freshDatabase>>;
 beforeEach(async () => {
   db = await freshDatabase();
@@ -146,12 +151,29 @@ test("R01 the command names an owner who was suspended, before anyone recovers t
   expect(entry.details).toEqual({ count: 3, suspendedOwners: [other.id] });
 });
 
-test("R01 failed sign-outs from before are tried again, and running it twice does no harm", async () => {
-  await world(db);
+test("R01 nothing that waited in the backup is left to do, and running it twice does no harm", async () => {
+  const w = await world(db);
   await db.root`INSERT INTO iam.outbox (event_type, payload, created_at, due_at, attempts, failed_at)
     VALUES ('session.ended', '{}', now(), now(), 10, now())`;
+  // What a service that somebody took over could leave: work nobody knows, a count at its end, and dates.
+  await db.root`INSERT INTO iam.outbox (event_type, payload, created_at, due_at, attempts) VALUES
+    ('unknown', '{}', '-infinity', '-infinity', 0),
+    ('principal.access_ended', ${{ principalId: w.robin.id }}, now(), '2000-01-01', 2147483647)`;
   await distrustRestored(db.operator);
   expect(await db.count("outbox", "failed_at IS NOT NULL")).toBe(0);
+  const ended = new Set<string>();
+  const issuer = {
+    endSession: async () => {},
+    endConsent: async () => {},
+    endPerson: async (subject: string) => void ended.add(subject),
+  };
+  db.clock.advance(12 * 60_000);
+  for (let result = ""; result !== "idle"; result = await deliverNext(db.worker, issuer))
+    expect(result).toMatch(/^(delivered)?$/);
+  expect([...ended].sort()).toEqual([w.boss.id, w.robin.id].sort());
+  const { deliveries } = await readStatus(db.operator, MIGRATIONS);
+  expect(deliveries).toEqual({ waiting: 0, failed: 0, oldestWaitingSince: null });
+  expect((await signOutStates(db.runtime)).waiting).toBe(0);
   expect(await outcome(distrustRestored(db.operator))).toBe("succeeded");
 });
 

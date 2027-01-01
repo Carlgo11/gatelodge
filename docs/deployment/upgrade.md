@@ -119,4 +119,6 @@ helm rollback gatelodge 1 -n gatelodge --wait
 
 **`0027_claims.sql` can stay** when you go back. An earlier service sends no claims, so applications that need them stop working. Its worker does not know how to delete names at Hydra one sign-in at a time, and marks that work as failed. After you go forward again, `operator retry-revocations` does it. If you stay back, *Sign out everywhere* on a person's page deletes what Hydra has of them. The policies of this project have a new version with the kind `role`, which the earlier chart replaces with its own.
 
+**`0028_dates.sql` can stay** when you go back. Its counters are larger, so programs that were connected before it fail until they restart. The upgrade restarts them, and for that moment sign-ins can fail.
+
 The database still lists that migration as applied, so an upgrade with the earlier version is refused, and one with the later version does not repeat it. Before you go forward again, run the whole migration file by hand as `iam_migrate`. If Hydra itself changed version, only the backup from before the upgrade brings it back.

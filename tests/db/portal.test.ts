@@ -474,6 +474,11 @@ describe("S02 a change from the form to the result", () => {
       "Nothing here.",
     );
     expect((await page("/audit?from=yesterday")).status).toBe(400);
+    for (const at of ["infinity", "294276-12-31", "0044-03-15 BC"])
+      await db.runtime.sql`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
+        VALUES ('principal.access_ended', '{}', ${at}::text::timestamptz, now())`;
+    const odd = await page("/audit");
+    expect([odd.status, odd.text.includes("Unknown")]).toEqual([200, true]);
   });
 
   test("the last owner and unknown values are refused in words of their own", async () => {

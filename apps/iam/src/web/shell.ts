@@ -2,10 +2,17 @@ import { html } from "hono/html";
 import { type Brand, PROJECT } from "./branding.ts";
 
 export type Content = ReturnType<typeof html>;
-export const when = (date: Date | null) =>
-  date
-    ? html`<time datetime="${date.toISOString()}">${date.toISOString().slice(0, 16).replace("T", " ")} UTC</time>`
-    : "Never";
+/** The database also has dates that a browser does not, and gives some of them as a number. */
+const isShown = (date: Date) => date instanceof Date && /^\d{4}$/.test(`${date.getUTCFullYear()}`);
+export const when = (date: Date | null) => {
+  if (!date) return "Never";
+  if (!isShown(date)) return "Unknown";
+  const text = date.toISOString();
+  return html`<time datetime="${text}">${text.slice(0, 16).replace("T", " ")} UTC</time>`;
+};
+/** For a field, which stays empty where there is no such date. */
+export const inputTime = (date: Date | null) =>
+  date && isShown(date) ? date.toISOString().slice(0, 16) : "";
 /** A small number as a word. */
 export const counted = (number: number) =>
   ["zero", "one", "two", "three", "four", "five"][number] ?? String(number);

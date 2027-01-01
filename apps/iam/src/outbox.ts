@@ -46,11 +46,38 @@ export async function requeueFailed(tx: Tx, at: Date): Promise<number> {
   return retried.length;
 }
 
+/**
+ * Offline role only. Sets aside everything that waits or failed, whoever wrote it. Only for when the
+ * end of everyone's sign-ins is queued next, which covers it. It still counts as not delivered.
+ */
+export async function setAside(tx: Tx): Promise<void> {
+  await tx`UPDATE iam.outbox SET due_at = 'infinity', attempts = 0, failed_at = NULL
+    WHERE delivered_at IS NULL`;
+}
+
+/**
+ * Offline role only. Removed people who can't be erased, because the issuer may still have a name of
+ * theirs and nothing is on its way that would end that.
+ */
+export async function stuckPeople(sql: Context["sql"] | Tx, now: Date): Promise<string[]> {
+  const people = await sql<{ id: string }[]>`SELECT DISTINCT p.id FROM iam.outbox c
+    JOIN iam.principals p ON p.id::text = c.payload->>'principalId' AND p.state = 'removed'
+    WHERE c.event_type = 'consent.ended' AND c.delivered_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM iam.outbox e WHERE e.payload->>'principalId' = c.payload->>'principalId'
+        AND e.event_type = 'principal.access_ended' AND (e.failed_at IS NOT NULL
+          OR e.delivered_at >= c.queued_at + interval '11 minutes'
+          OR (e.delivered_at IS NULL AND e.due_at <= ${after(now, LATEST_RETURN)})))`;
+  return people.map(({ id }) => id);
+}
+
 /** The same on its own, with an audit record. */
 export async function retryFailedWork({ sql, runtime }: Context): Promise<number> {
   return sql.begin(async (tx) => {
     const at = runtime.now();
-    const count = await requeueFailed(tx, at);
+    const stuck = await stuckPeople(tx, at);
+    for (const principalId of stuck)
+      await enqueue(tx, at, { type: "principal.access_ended", principalId });
+    const count = (await requeueFailed(tx, at)) + stuck.length;
     if (count > 0)
       await audit(tx, {
         at,

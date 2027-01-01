@@ -26,7 +26,7 @@ import { NO_POLICIES } from "../policy-start.ts";
 import type { Brand } from "../web/branding.ts";
 import { afterwards, askedFor, becomes, CHANGE_NAMES } from "../web/confirm.ts";
 import { page as panePage } from "../web/pages.ts";
-import { type Content, fact, when } from "../web/shell.ts";
+import { type Content, fact, inputTime, when } from "../web/shell.ts";
 import {
   card,
   dialog,
@@ -472,7 +472,6 @@ export const granting = (
         ${chooseRights(shell, "grant", rights)} ${periodFields("grant")} ${reasonField("grant-reason")}`,
     ),
   );
-const inputTime = (date: Date | null) => date?.toISOString().slice(0, 16) ?? "";
 const editing = (person: PersonDetail) =>
   dialog(
     "person.edit",
