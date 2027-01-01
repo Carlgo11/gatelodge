@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { assertUnprivileged } from "../../apps/iam/src/database.ts";
 import { initialize } from "../../apps/iam/src/enrollment.ts";
+import { requireOwnerPasskeys } from "../../apps/iam/src/owner-passkeys.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
 import { loadBrands } from "../../apps/iam/src/web/branding.ts";
@@ -51,8 +52,9 @@ async function activeOwner() {
   const { secret } = await initialize(db.operator, OWNER);
   const browser = await browserAt("/enroll");
   expect((await browser.post("/enrollment/redeem", { invitation: secret })).status).toBe(200);
-  const keys = [new SoftAuthenticator(), new SoftAuthenticator()] as const;
+  const keys = [new SoftAuthenticator(), new SoftAuthenticator(null, true)] as const;
   for (const key of keys) await browser.register("enroll", key);
+  expect((await browser.post("/enrollment/finish")).status).toBe(200);
   await browser.open("/login");
   expect((await browser.authenticate({ purpose: "login" }, keys[0])).status).toBe(200);
   await browser.open("/profile");
@@ -181,6 +183,79 @@ describe("login service flow", () => {
     expect(text).not.toContain("<b>key</b>");
   });
 
+  /** What an owner reads at each step, without tags. */
+  const wordsAt = async (browser: Browser, path: string) =>
+    (await browser.open(path)).text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+  test("W2-1 an owner is offered a spare, and finishes with one passkey", async () => {
+    const { secret } = await initialize(db.operator, OWNER);
+    const browser = await browserAt("/enroll");
+    await browser.post("/enrollment/redeem", { invitation: secret });
+    const start = await wordsAt(browser, "/enroll");
+    expect(start).toContain("Create your passkey ");
+    expect(start).not.toContain("Finish");
+    expect((await browser.post("/enrollment/finish")).status).toBe(409);
+    const key = new SoftAuthenticator();
+    expect(await browser.register("enroll", key)).toMatchObject({
+      status: 200,
+      json: { remaining: 0 },
+    });
+    // The same session goes on, also after a pause.
+    const next = await wordsAt(browser, "/enroll");
+    for (const said of [
+      "Your passkey works",
+      "Add a spare (recommended)",
+      "an operator has to restore your account on the server",
+      "Two passkeys in the same password manager are lost together",
+      "Finish with one passkey",
+    ])
+      expect(next).toContain(said);
+    expect((await browser.post("/enrollment/finish")).status).toBe(200);
+    expect(browser.cookies.get("__Host-sso-enrollment") ?? "").toBe("");
+    expect((await browser.authenticate({ purpose: "login" }, key)).status).toBe(200);
+  });
+
+  test("W2-3 a raised number is named, and Finish comes only with enough", async () => {
+    const { secret } = await initialize(db.operator, OWNER);
+    await requireOwnerPasskeys(db.operator, 3);
+    const browser = await browserAt("/enroll");
+    await browser.post("/enrollment/redeem", { invitation: secret });
+    expect(await wordsAt(browser, "/enroll")).toMatch(/Create your passkeys .*need three passkeys/);
+    for (const title of ["Add two more passkeys", "Add one more passkey"]) {
+      await browser.register("enroll", new SoftAuthenticator());
+      const page = await wordsAt(browser, "/enroll");
+      expect(page).toContain(title);
+      expect(page).toMatch(/Owners here need three passkeys\. Your operator has chosen that/);
+      expect(page).not.toContain("Finish");
+    }
+    await browser.register("enroll", new SoftAuthenticator());
+    expect(await wordsAt(browser, "/enroll")).toMatch(/Your passkeys work .*Finish/);
+  });
+
+  test("W2-4 the profile says which passkeys can be synced, and what one or too few mean", async () => {
+    const { browser } = await activeOwner();
+    const two = await wordsAt(browser, "/profile");
+    expect(two.match(/Passkey · Can be synced ·/g)).toHaveLength(1);
+    expect(two.match(/Passkey · Stays on one device ·/g)).toHaveLength(1);
+    expect(two).toContain("Lost one? Remove it here. The other keeps working.");
+    expect(two).not.toContain("You have one passkey");
+
+    // Removing one would be refused, so it must not be promised.
+    await requireOwnerPasskeys(db.operator, 2);
+    expect(await wordsAt(browser, "/profile")).toContain("Lost one? Add another one first");
+    await requireOwnerPasskeys(db.operator, 3);
+    const few = await wordsAt(browser, "/profile");
+    expect(few).toContain("Owners here need three passkeys, and you have two.");
+    expect(few).toContain("Lost one? Add another one first");
+
+    await requireOwnerPasskeys(db.operator, 1);
+    await db.force(`UPDATE iam.credentials SET revoked_at = now()
+      WHERE id NOT IN (SELECT credential_id FROM iam.sessions WHERE credential_id IS NOT NULL)`);
+    const one = await wordsAt(browser, "/profile");
+    expect(one).toContain("You have one passkey. If you lose it, an operator has to restore");
+    expect(one).not.toContain("Lost one?");
+  });
+
   test("pages and self-service need a session", async () => {
     const browser = await browserAt("/login");
     const { response } = await browser.open("/profile");
@@ -225,12 +300,17 @@ describe("login service flow", () => {
     expect((await browser.post(`/credentials/${credentialId}/revoke`)).status).toBe(403);
     await browser.authenticate({ purpose: "revoke_key", credentialId }, keys[0]);
     expect((await browser.post(`/credentials/${credentialId}/revoke`)).status).toBe(200);
-    const last = ids[1] ?? "";
-    await browser.authenticate({ purpose: "revoke_key", credentialId: last }, keys[0]);
-    expect(await browser.post(`/credentials/${last}/revoke`)).toMatchObject({
-      status: 409,
-      json: { error: "last_owner" },
-    });
+    const revoke = async (credentialId: string) => {
+      await browser.authenticate({ purpose: "revoke_key", credentialId }, keys[0]);
+      return browser.post(`/credentials/${credentialId}/revoke`);
+    };
+    const mine = await db.root`SELECT id FROM iam.credentials WHERE credential_id = ${keys[0].id}`;
+    const spare = ids.slice(0, 2).find((id) => id !== mine[0].id) ?? "";
+    await requireOwnerPasskeys(db.operator, 2);
+    expect(await revoke(spare)).toMatchObject({ status: 409, json: { error: "last_owner" } });
+    await requireOwnerPasskeys(db.operator, 1);
+    expect((await revoke(spare)).status).toBe(200);
+    expect(await revoke(mine[0].id)).toMatchObject({ status: 409, json: { error: "last_key" } });
   });
 
   test("one source cannot use up the limit for others", async () => {

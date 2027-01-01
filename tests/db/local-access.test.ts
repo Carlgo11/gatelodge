@@ -103,7 +103,7 @@ describe("local access to the demo applications", () => {
     expect(await grantLocalAccess(db.runtime)).toEqual([]);
   });
 
-  test("an owner with one passkey is refused, and nothing is written", async () => {
+  test("an owner who has not finished is refused, and nothing is written", async () => {
     await register("demo", ["staging", "production"]);
     await register("other", ["elsewhere"]);
     const issued = await initialize(db.operator, {
@@ -113,10 +113,10 @@ describe("local access to the demo applications", () => {
     const { session } = await redeem(db.runtime, issued.secret);
     await people(db).enroll(session, new SoftAuthenticator());
     const before = await written();
-    await expect(grantLocalAccess(db.runtime)).rejects.toThrow("two passkeys");
+    await expect(grantLocalAccess(db.runtime)).rejects.toThrow("with a passkey and Finish");
     expect(await written()).toEqual(before);
-    // The missing passkey was the only obstacle.
-    await people(db).enroll(session, new SoftAuthenticator());
+    // That was the only obstacle.
+    await finishEnrollment(db.runtime, session);
     expect(await grantLocalAccess(db.runtime)).toHaveLength(8);
   });
 

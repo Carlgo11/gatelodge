@@ -1,9 +1,10 @@
 import { html } from "hono/html";
 import type { MyApp, MyApps } from "../myself.ts";
+import type { OwnerNeeds } from "../owner-passkeys.ts";
 import type { CredentialView } from "../passkeys.ts";
 import { card, icon, kindOf, portalPage, type Signed, square, tile } from "../portal/layout.ts";
 import type { ActiveSession, SessionView } from "../sessions.ts";
-import { fact, when } from "./shell.ts";
+import { counted, fact, when } from "./shell.ts";
 
 /** What a person can open. An address comes from the configuration, never from the catalog. */
 export const appsPage = (shell: Signed, apps: MyApp[], address: (id: string) => string | null) =>
@@ -28,7 +29,7 @@ export const appsPage = (shell: Signed, apps: MyApp[], address: (id: string) => 
 const keyRow = (key: CredentialView) => html`<li data-credential="${key.id}">
   <details class="more">
     <summary class="row">${square("key")}<div class="grow"><strong>${key.label}</strong>
-      <small>${key.synced === null ? "Password and code" : "Passkey"} · ${key.lastUsedAt ? html`Last used ${when(key.lastUsedAt)}` : "Never used"}</small></div>${icon("next")}</summary>
+      <small>${key.synced === null ? "Password and code" : `Passkey · ${key.synced ? "Can be synced" : "Stays on one device"}`} · ${key.lastUsedAt ? html`Last used ${when(key.lastUsedAt)}` : "Never used"}</small></div>${icon("next")}</summary>
     <div class="pad">
       <form method="post" data-action="rename-key" data-id="${key.id}">
         <label for="name-${key.id}">Name</label>
@@ -40,16 +41,37 @@ const keyRow = (key: CredentialView) => html`<li data-credential="${key.id}">
   </details>
 </li>`;
 
+/** What an owner should know who would be locked out, or held up, by a lost passkey. */
+const passkeyNote = ({ isOwner, keys, needed }: OwnerNeeds) =>
+  !isOwner || (keys >= needed && keys > 1)
+    ? ""
+    : html`<div class="calm-note"><p>${
+        keys < needed
+          ? html`<strong>Owners here need ${counted(needed)} passkeys, and you have ${counted(keys)}.</strong>
+              You can still sign in, but not remove any. Add another one on another device, such as a security key.`
+          : html`<strong>You have one passkey.</strong> If you lose it, an operator has to restore your
+              account on the server. Add a second one on another device, such as a security key.`
+      }</p></div>`;
+/** It must not promise what would be refused. */
+const lostOne = ({ isOwner, keys, needed }: OwnerNeeds) =>
+  keys < 2
+    ? ""
+    : html`<p class="note">Lost one? ${
+        isOwner && keys <= needed
+          ? "Add another one first, and then remove it here."
+          : `Remove it here. ${keys === 2 ? "The other keeps" : "The others keep"} working.`
+      }</p>`;
+
 export const profilePage = (
   shell: Signed,
-  { session, me }: { session: SessionView; me: MyApps },
+  { session, me, needs }: { session: SessionView; me: MyApps; needs: OwnerNeeds },
   keys: CredentialView[],
   sessions: ActiveSession[],
 ) =>
   portalPage(
     shell,
     { title: "My profile", on: "login" },
-    html`<div class="columns">
+    html`${passkeyNote(needs)}<div class="columns">
       <div>
         ${card(
           "keys",
@@ -65,7 +87,7 @@ export const profilePage = (
                 </form>
               </div>
             </details></li>
-          </ul>`,
+          </ul>${lostOne(needs)}`,
         )}
         ${card(
           "sessions",

@@ -6,6 +6,7 @@ import {
   recoverOwner,
   redeem,
 } from "../../apps/iam/src/enrollment.ts";
+import { requireOwnerPasskeys } from "../../apps/iam/src/owner-passkeys.ts";
 import {
   beginLogin,
   beginRegistration,
@@ -49,6 +50,7 @@ async function owner() {
   const { id, session } = await pendingOwner();
   const keys = [new SoftAuthenticator(), new SoftAuthenticator()] as const;
   for (const key of keys) await folk.enroll(session, key);
+  await finishEnrollment(db.runtime, session);
   return { id, keys, enrollment: session };
 }
 const newcomer = (username: string): NewPerson => ({
@@ -79,14 +81,17 @@ const credentialId = async (key: SoftAuthenticator) =>
 const alive = async (session: string) => (await resolveSession(db.runtime, session)) !== null;
 
 describe("I01 owner activation", () => {
-  test("needs two distinct keys, and signing in is refused before that", async () => {
+  test("needs as many distinct keys as the installation says, and Finish", async () => {
     const { id, session } = await pendingOwner();
+    await requireOwnerPasskeys(db.operator, 2);
     const [first, second] = [new SoftAuthenticator(), new SoftAuthenticator()];
-    expect(await folk.enroll(session, first)).toEqual({ activated: false, remaining: 1 });
+    expect(await folk.enroll(session, first)).toEqual({ remaining: 1 });
     expect(await outcome(folk.login(first))).toBe("invalid_credential");
     expect(await outcome(folk.enroll(session, first))).toBe("invalid_credential");
     expect(await state(id)).toBe("pending");
-    expect(await folk.enroll(session, second)).toEqual({ activated: true, remaining: 0 });
+    expect(await folk.enroll(session, second)).toEqual({ remaining: 0 });
+    expect(await state(id)).toBe("pending");
+    await finishEnrollment(db.runtime, session);
     expect(await state(id)).toBe("active");
     const [row] = await db.root`SELECT state FROM iam.installation`;
     expect(row.state).toBe("active");
@@ -96,6 +101,7 @@ describe("I01 owner activation", () => {
 
   test("the last owner cannot leave service", async () => {
     const { id, keys } = await owner();
+    await requireOwnerPasskeys(db.operator, 2);
     for (const next of ["suspended", "removed"] as const)
       expect(await outcome(takeOutOfService(db.runtime, id, id, next))).toBe("last_owner");
     // The database refuses too, whatever the application does.
@@ -358,7 +364,7 @@ describe("I05 owner recovery", () => {
       "not_found",
     );
     await expect(recoverOwner(db.runtime, "owner@example.test", reason)).rejects.toThrow(
-      /permission denied|last owner/,
+      /permission denied|an owner needs a passkey/,
     );
 
     const first = await recoverOwner(db.operator, "owner@example.test", reason);
@@ -372,11 +378,11 @@ describe("I05 owner recovery", () => {
 
     const enrollment = (await redeem(db.runtime, second.secret)).session;
     expect(await outcome(folk.enroll(enrollment, keys[0]))).toBe("invalid_credential");
-    const fresh = [new SoftAuthenticator(), new SoftAuthenticator()] as const;
-    expect(await folk.enroll(enrollment, fresh[0])).toEqual({ activated: false, remaining: 1 });
-    expect(await outcome(folk.login(fresh[0]))).toBe("invalid_credential");
-    expect(await folk.enroll(enrollment, fresh[1])).toEqual({ activated: true, remaining: 0 });
-    expect(await outcome(folk.login(fresh[0]))).toBe("succeeded");
+    const fresh = new SoftAuthenticator();
+    expect(await folk.enroll(enrollment, fresh)).toEqual({ remaining: 0 });
+    expect(await outcome(folk.login(fresh))).toBe("invalid_credential");
+    await finishEnrollment(db.runtime, enrollment);
+    expect(await outcome(folk.login(fresh))).toBe("succeeded");
     const [event] = await db.root`SELECT details FROM iam.audit_events
       WHERE event_type = 'owner.recovery_started' AND outcome = 'success' ORDER BY sequence LIMIT 1`;
     expect(event.details).toEqual({ reason });

@@ -39,6 +39,7 @@ const EVENTS: Record<EventType, string> = {
   "membership.revoked": "Taken out of a group",
   "operation.applied": "Confirmed action carried out",
   "owner.added": "Owner added",
+  "owner.passkeys_changed": "Number of passkeys for owners changed",
   "owner.recovery_started": "Owner recovery started",
   "principal.access_ended": "Access ended",
   "principal.activated": "Account set up",

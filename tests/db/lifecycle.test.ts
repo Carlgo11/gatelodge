@@ -784,13 +784,14 @@ async function copy(from: typeof db.root, to: typeof db.root) {
 test("an installation without states goes through the new migration, and registering changes nothing", async () => {
   // A database as the version before left it, with data in it.
   const { team, session, reference } = await used();
-  await db.root.unsafe(await undoOf("0024_removal.sql"));
+  const newer = ["0024_removal.sql", "0025_owner_passkeys.sql"];
+  for (const name of newer.toReversed()) await db.root.unsafe(await undoOf(name));
   // Whoever turned the portal off meant it.
   await db.root`UPDATE iam.applications SET enabled = false WHERE client_id = 'admin'`;
   // It is as it was: nothing of the new version is left in the way.
   await grantAgain(db.runtime.sql, team.groupId, w.production);
   const pending = await readStatus(db.operator, MIGRATIONS);
-  expect(pending.pendingMigrations).toBe(1);
+  expect(pending.pendingMigrations).toBe(2);
   const contents = async () => {
     const rows = await db.root`SELECT client_id, enabled, name FROM iam.applications ORDER BY 1`;
     const [counts] = await db.root`SELECT (SELECT count(*)::int FROM iam.grants) AS grants,
@@ -801,7 +802,7 @@ test("an installation without states goes through the new migration, and registe
   const [{ name }] = await db.root`SELECT current_database() AS name`;
   const migrator = await connect("iam_migrate", name, 1);
   try {
-    expect(await migrate(migrator, MIGRATIONS)).toEqual(["0024_removal.sql"]);
+    expect(await migrate(migrator, MIGRATIONS)).toEqual(newer);
   } finally {
     await migrator.close();
   }

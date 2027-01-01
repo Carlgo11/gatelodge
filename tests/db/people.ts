@@ -64,6 +64,7 @@ export function people(db: Database) {
     const key = new SoftAuthenticator();
     await enroll(session, key);
     await enroll(session, new SoftAuthenticator());
+    await finishEnrollment(db.runtime, session);
     return { id: issued.principalId, key };
   };
   const person = async (ownerId: string, username: string, extra: Partial<NewPerson> = {}) => {

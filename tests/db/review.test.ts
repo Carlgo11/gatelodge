@@ -249,6 +249,7 @@ describe("the service refuses to start with", () => {
     "GRANT DELETE ON iam.sessions TO iam_runtime",
     "GRANT TRIGGER ON iam.principals TO iam_runtime",
     "GRANT UPDATE (recovery_epoch) ON iam.installation TO iam_runtime",
+    "GRANT UPDATE (owner_passkeys) ON iam.installation TO iam_runtime",
     "GRANT UPDATE (kind) ON iam.resources TO PUBLIC",
     "GRANT UPDATE (enabled) ON iam.applications TO iam_runtime",
     "GRANT UPDATE (removed_at) ON iam.applications TO iam_runtime",

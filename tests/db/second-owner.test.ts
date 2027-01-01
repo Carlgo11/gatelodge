@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { addOwner, invite, recoverOwner, redeem } from "../../apps/iam/src/enrollment.ts";
+import { finishEnrollment } from "../../apps/iam/src/passkeys.ts";
 import { takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { SoftAuthenticator } from "./authenticator.ts";
 import { freshDatabase, outcome } from "./database.ts";
 import { people } from "./people.ts";
 
 const SECOND = { email: "second@example.test", displayName: "Second" };
-const reason = "Lost both passkeys";
+const reason = "Lost the passkey";
 let db: Awaited<ReturnType<typeof freshDatabase>>;
 let first: Awaited<ReturnType<ReturnType<typeof people>["owner"]>>;
 beforeEach(async () => {
@@ -14,16 +15,16 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 
-/** Someone who used the code from the server and added both passkeys. */
+/** Someone who used the code from the server, added a passkey and finished. */
 const second = async () => {
   first = await people(db).owner();
   const issued = await addOwner(db.operator, SECOND);
   const { session } = await redeem(db.runtime, issued.secret);
   const key = new SoftAuthenticator();
   await people(db).enroll(session, key);
-  // One passkey is not enough for an owner.
+  // A passkey alone is not a finished setup.
   expect(await outcome(people(db).login(key))).toBe("invalid_credential");
-  await people(db).enroll(session, new SoftAuthenticator());
+  await finishEnrollment(db.runtime, session);
   return { id: issued.principalId, key };
 };
 const invites = (owner: string) =>
@@ -37,7 +38,7 @@ const invites = (owner: string) =>
 const removes = (owner: string, target: string) =>
   outcome(takeOutOfService(db.runtime, owner, target, "removed"));
 
-test("I07 an owner added offline needs two passkeys and then administers", async () => {
+test("I07 an owner added offline needs a passkey and Finish, and then administers", async () => {
   const added = await second();
   await people(db).login(added.key);
   expect(await invites(added.id)).toBe("succeeded");

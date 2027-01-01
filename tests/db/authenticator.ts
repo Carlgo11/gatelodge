@@ -43,7 +43,10 @@ export class SoftAuthenticator {
   private handle: Buffer = randomBytes(32);
 
   /** Synced passkeys always report zero. Hardware keys usually count upwards. */
-  constructor(public counter: number | null = null) {
+  constructor(
+    public counter: number | null = null,
+    private readonly synced = false,
+  ) {
     const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
     this.privateKey = pair.privateKey;
     const { x = "", y = "" } = pair.publicKey.export({ format: "jwk" });
@@ -59,7 +62,12 @@ export class SoftAuthenticator {
   }
 
   private data(faults: Faults, attested: boolean): Buffer {
-    const flags = 0x01 | (faults.userVerified === false ? 0 : 0x04) | (attested ? 0x40 : 0);
+    // The last one: it can be backed up, and is.
+    const flags =
+      0x01 |
+      (faults.userVerified === false ? 0 : 0x04) |
+      (attested ? 0x40 : 0) |
+      (this.synced ? 0x18 : 0);
     const counter = Buffer.alloc(4);
     counter.writeUInt32BE(this.counter ?? 0);
     const length = Buffer.from([this.id.length >> 8, this.id.length & 255]);

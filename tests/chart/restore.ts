@@ -47,6 +47,7 @@ export async function backUp(cluster: Cluster) {
     REVOKE UPDATE (revoked_at) ON iam.memberships, iam.rp_sessions FROM iam_operator;
     DROP TABLE iam.used_challenges; DROP FUNCTION iam.challenge_is_old(timestamptz);
     ALTER TABLE iam.applications DROP COLUMN nonce;
+    ${await undoOf("0025_owner_passkeys.sql")}
     ${await undoOf("0024_removal.sql")}
     DELETE FROM public.iam_migrations WHERE name >= '0021';`;
   await psql(cluster, earlier, "iam");

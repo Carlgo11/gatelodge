@@ -56,7 +56,7 @@ async function register(flow: "enroll" | "add_key", label: string) {
     { flow },
   );
   const response = await startRegistration({ optionsJSON: begun.options });
-  return post<{ activated: boolean }>("/passkeys/registration/verify", {
+  return post("/passkeys/registration/verify", {
     flow,
     ceremony: begun.ceremony,
     label,
@@ -138,8 +138,8 @@ const actions: Record<string, (element: HTMLElement) => Promise<unknown>> = {
     location.assign("/enroll");
   },
   async enroll(form) {
-    const { activated } = await register("enroll", keyName(form));
-    location.assign(activated ? "/login" : "/enroll");
+    await register("enroll", keyName(form));
+    location.assign("/enroll");
   },
   async "set-password"(form) {
     const setup = field(form, "setup");
@@ -153,7 +153,13 @@ const actions: Record<string, (element: HTMLElement) => Promise<unknown>> = {
     location.assign("/enroll");
   },
   async finish() {
-    await post("/enrollment/finish");
+    try {
+      await post("/enrollment/finish");
+    } catch (error) {
+      // The operator asked for more meanwhile. The page says how many.
+      if (error instanceof Failure && error.code === "last_key") return location.assign("/enroll");
+      throw error;
+    }
     location.assign("/login");
   },
   async "add-key"(form) {

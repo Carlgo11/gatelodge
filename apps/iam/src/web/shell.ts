@@ -6,6 +6,9 @@ export const when = (date: Date | null) =>
   date
     ? html`<time datetime="${date.toISOString()}">${date.toISOString().slice(0, 16).replace("T", " ")} UTC</time>`
     : "Never";
+/** A small number as a word. */
+export const counted = (number: number) =>
+  ["zero", "one", "two", "three", "four", "five"][number] ?? String(number);
 /** One line of a `<dl class="facts">`. */
 export const fact = (name: string, value: Content | string) =>
   html`<div><dt>${name}</dt><dd>${value}</dd></div>`;

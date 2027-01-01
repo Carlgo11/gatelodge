@@ -35,7 +35,7 @@ async function findOwner({ sql, runtime }: Context) {
     ORDER BY o.assigned_at, p.id LIMIT 1`;
   if (!owner)
     throw new NotReady(
-      "There is no active owner yet. Enroll the owner first, with two passkeys, then run this again.",
+      "There is no active owner yet. Enroll the owner first, with a passkey and Finish, then run this again.",
     );
   return owner;
 }

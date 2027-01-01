@@ -10,6 +10,7 @@ import { correlation } from "../correlation.ts";
 import { canonicalEmail, redeem } from "../enrollment.ts";
 import { type Issuer, StaleChallenge } from "../issuer.ts";
 import { type MyApps, showMyApps } from "../myself.ts";
+import { ownerNeeds } from "../owner-passkeys.ts";
 import {
   type Assertion,
   beginLogin,
@@ -353,12 +354,13 @@ export function createApp({
     if (session?.kind !== "login") return c.redirect("/login");
     // It manages passkeys, so a password never opens it.
     if (session.method !== "passkey") return c.redirect("/");
-    const [me, keys, sessions] = await Promise.all([
+    const [me, keys, sessions, needs] = await Promise.all([
       showMyApps(context, sessionCookie(c)),
       listCredentials(context, session),
       listSessions(context, session),
+      ownerNeeds(context.sql, session.principalId),
     ]);
-    return c.html(profilePage(homeShell(c, me, true), { session, me }, keys, sessions));
+    return c.html(profilePage(homeShell(c, me, true), { session, me, needs }, keys, sessions));
   });
 
   /**
@@ -432,7 +434,6 @@ export function createApp({
     // The schema has checked the shape the library documents.
     const answer = input as Parameters<typeof finishRegistration>[3];
     const result = await finishRegistration(context, config, flowCookie(c, flow), answer);
-    if (result.activated) deleteCookie(c, COOKIES.enrollment, cookieOptions);
     return c.json(result);
   });
   app.post("/passkeys/authentication/options", async (c) => {

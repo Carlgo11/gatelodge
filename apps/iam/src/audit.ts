@@ -42,6 +42,7 @@ export type EventType =
   | "membership.revoked"
   | "operation.applied"
   | "owner.added"
+  | "owner.passkeys_changed"
   | "owner.recovery_started"
   | "principal.access_ended"
   | "principal.activated"

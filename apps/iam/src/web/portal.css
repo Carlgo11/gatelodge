@@ -886,6 +886,12 @@ dialog form button {
   border-radius: 0.75rem;
   font-weight: 550;
 }
+.calm-note {
+  margin-bottom: 1.4rem;
+  padding: 1rem 1.2rem;
+  background: var(--soft);
+  border-radius: 0.9rem;
+}
 .never {
   color: var(--bad);
 }

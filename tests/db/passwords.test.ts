@@ -117,18 +117,17 @@ describe("K02 setting up a password", () => {
   });
 
   test("an owner never gets one, and it does not count as an owner's key", async () => {
-    const key = new SoftAuthenticator();
     const issued = await initialize(db.operator, {
       email: "owner@example.test",
       displayName: "Owner",
     });
     const { session } = await redeem(db.runtime, issued.secret);
-    await folk.enroll(session, key);
     expect(await outcome(folk.setPassword(session))).toBe("not_authorized");
-    await expect(
-      db.runtime.sql`INSERT INTO iam.credentials (id, kind, principal_id, label, created_at)
-        VALUES (${crypto.randomUUID()}, 'password', ${issued.principalId}, 'x', now())`,
-    ).rejects.toThrow("owners use passkeys only");
+    const insert = `INSERT INTO iam.credentials (id, kind, principal_id, label, created_at)
+      VALUES (gen_random_uuid(), 'password', '${issued.principalId}', 'x', now())`;
+    await expect(db.runtime.sql.unsafe(insert)).rejects.toThrow("owners use passkeys only");
+    // Even if there were one.
+    await db.force(insert);
     expect(await outcome(finishEnrollment(db.runtime, session))).toBe("last_credential");
     expect(await count("principals", "state = 'active'")).toBe(0);
   });

@@ -21,6 +21,16 @@ const application = z.strictObject({
 });
 export type ApplicationAnswer = z.infer<typeof application>;
 
+const ownerPasskeys = z.strictObject({
+  /** How many passkeys an owner needs. */
+  needed: z.int().min(1).max(5),
+  /** Owners who are set up and not suspended. */
+  active: z.int().nonnegative(),
+  /** How many of those have fewer than 1, 2, 3, 4 and 5. */
+  fewer: z.array(z.int().nonnegative()).length(5),
+});
+export type OwnerPasskeys = z.infer<typeof ownerPasskeys>;
+
 const answered = { version: z.literal(1), command: z.string() };
 /**
  * How a command that shows a one-time code ends, if nothing was changed: refused, used wrongly, or left
@@ -38,6 +48,8 @@ export const operatorAnswer = z.discriminatedUnion("result", [
     applications: z.array(application).optional(),
     /** Only from "plan-applications", for "apply-applications --expect=DIGEST". */
     digest: z.string().optional(),
+    /** Only from "owner-passkeys". After a change, as it is then. */
+    ownerPasskeys: ownerPasskeys.optional(),
     /** Only from "status". */
     status: z
       .strictObject({

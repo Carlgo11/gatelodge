@@ -5,7 +5,15 @@ import type { PasswordSetup } from "../passwords.ts";
 import type { SessionView } from "../sessions.ts";
 import type { Brand } from "./branding.ts";
 import type { OfferedMethod } from "./methods.ts";
-import { attribution, type Content, documentOf, mark, outcome, type Shell } from "./shell.ts";
+import {
+  attribution,
+  type Content,
+  counted,
+  documentOf,
+  mark,
+  outcome,
+  type Shell,
+} from "./shell.ts";
 
 /** One centered pane for one thing to do. */
 export const page = (
@@ -154,10 +162,13 @@ function qrCode(text: string) {
   return html`<svg class="qr" viewBox="0 0 ${size} ${size}" role="img" aria-label="QR code for your authenticator app"><path d="${path}" /></svg>`;
 }
 
-const passkeyForm = html`<form method="post" data-action="enroll">
+const passkeyForm = (
+  first = true,
+  button = "Create passkey",
+) => html`<form method="post" data-action="enroll">
   <label for="label">Name this passkey</label>
-  <input id="label" name="label" required maxlength="100" placeholder="Work laptop" />
-  <button>Create passkey</button>
+  <input id="label" name="label" required maxlength="100" placeholder="For example: ${first ? "Work laptop" : "Security key"}" />
+  <button>${button}</button>
 </form>`;
 const passwordForm = (
   { setup, secret, uri }: PasswordSetup,
@@ -176,50 +187,92 @@ const passwordForm = (
   <button>Save password</button>
 </form>`;
 
+const readyList = (added: EnrollmentState["added"]) =>
+  added.length === 0
+    ? ""
+    : html`<section aria-labelledby="added">
+        <h2 id="added">Ready to use</h2>
+        <ul>${added.map((credential) => html`<li><div><strong>${credential.label}</strong></div></li>`)}</ul>
+      </section>`;
+const finishForm = (label = "Finish", plain = false) =>
+  html`<form method="post" data-action="finish"><button ${plain ? html`class="plain"` : ""}>${label}</button></form>`;
+
+/** Owners have passkeys only. One who has enough is offered a spare before they finish. */
+const ownerEnrollmentPage = (
+  shell: Shell,
+  session: SessionView,
+  { needed, remaining, added }: EnrollmentState,
+) => {
+  const first = added.length === 0;
+  const chosen =
+    needed > 1
+      ? html`<p>Owners here need <strong>${counted(needed)}</strong> passkeys. Your operator has chosen that. ${first ? "Use separate devices or security keys." : "Use another device or a security key."}</p>`
+      : "";
+  if (first)
+    return page(
+      shell,
+      needed > 1 ? "Create your passkeys" : "Create your passkey",
+      html`<p>This sets up the account <strong>${session.email}</strong>.</p>
+        <p>A passkey replaces a password. It is kept on this device, in a password manager or on a security key.</p>
+        ${chosen} ${passkeyForm()}`,
+    );
+  if (remaining > 0)
+    return page(
+      shell,
+      `Add ${counted(remaining)} more passkey${remaining === 1 ? "" : "s"}`,
+      html`${readyList(added)} ${chosen} ${passkeyForm(false)}`,
+    );
+  if (added.length === 1)
+    return page(
+      shell,
+      "Your passkey works",
+      html`${readyList(added)}
+        <section aria-labelledby="more">
+          <h2 id="more">Add a spare (recommended)</h2>
+          <p>If you lose your only passkey, an operator has to restore your account on the server. So use another device or a security key. Two passkeys in the same password manager are lost together.</p>
+          ${passkeyForm(false, "Create another passkey")}
+        </section>
+        ${finishForm("Finish with one passkey", true)}`,
+    );
+  return page(
+    shell,
+    "Your passkeys work",
+    html`${readyList(added)} ${finishForm()}
+      <p>Or add another one.</p>
+      ${passkeyForm(false, "Create another passkey")}`,
+  );
+};
+
 export const enrollmentPage = (
   shell: Shell,
   session: SessionView,
-  { needed, isOwner, added }: EnrollmentState,
+  state: EnrollmentState,
   setup?: PasswordSetup,
-) =>
-  page(
+) => {
+  const { isOwner, added } = state;
+  if (isOwner) return ownerEnrollmentPage(shell, session, state);
+  return page(
     shell,
-    isOwner ? "Create your passkeys" : "Set up how you sign in",
+    "Set up how you sign in",
     html`<p>This sets up the account <strong>${session.email}</strong>.</p>
-      ${
-        isOwner
-          ? html`<p>This account needs two passkeys. Use two separate ones, such as this device and a security key you store elsewhere.</p>
-              <p id="needed" data-needed="${needed}">${needed === 1 ? "1 passkey" : `${needed} passkeys`} left to add.</p>`
-          : ""
-      }
+      ${readyList(added)}
       ${
         added.length > 0
-          ? html`<section aria-labelledby="added">
-              <h2 id="added">Ready to use</h2>
-              <ul>${added.map((credential) => html`<li><div><strong>${credential.label}</strong></div></li>`)}</ul>
-            </section>`
-          : ""
-      }
-      ${
-        added.length > 0 && !isOwner
-          ? html`<form method="post" data-action="finish"><button>Finish</button></form>
+          ? html`${finishForm()}
               <p>Or add another way to sign in. A spare helps if you lose one.</p>`
           : ""
       }
+      <details name="method" ${added.length === 0 ? "open" : ""}>
+        <summary><strong>Passkey</strong><small>Recommended. Nothing to remember or type</small></summary>
+        ${passkeyForm()}
+      </details>
       ${
-        isOwner && !setup
-          ? passkeyForm
-          : html`<details name="method" ${added.length === 0 ? "open" : ""}>
-                <summary><strong>Passkey</strong><small>Recommended. Nothing to remember or type</small></summary>
-                ${passkeyForm}
-              </details>
-              ${
-                setup
-                  ? html`<details name="method">
-                      <summary><strong>Password and code</strong><small>Needs an authenticator app. Some applications don't accept it</small></summary>
-                      ${passwordForm(setup, session.email)}
-                    </details>`
-                  : ""
-              }`
+        setup
+          ? html`<details name="method">
+              <summary><strong>Password and code</strong><small>Needs an authenticator app. Some applications don't accept it</small></summary>
+              ${passwordForm(setup, session.email)}
+            </details>`
+          : ""
       }`,
   );
+};

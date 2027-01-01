@@ -7,6 +7,7 @@ import {
   redeem,
   rotateBootstrap,
 } from "../../apps/iam/src/enrollment.ts";
+import { requireOwnerPasskeys } from "../../apps/iam/src/owner-passkeys.ts";
 import { beginLogin, finishEnrollment, revokeCredential } from "../../apps/iam/src/passkeys.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { resolveSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
@@ -30,6 +31,7 @@ async function owner() {
   const { session } = await redeem(db.runtime, secret);
   const keys = [new SoftAuthenticator(), new SoftAuthenticator()] as const;
   for (const key of keys) await folk.enroll(session, key);
+  await finishEnrollment(db.runtime, session);
   return { id: principalId, keys };
 }
 async function invited(ownerId: string, username: string) {
@@ -181,8 +183,9 @@ describe("A02 concurrent changes", () => {
     }
   });
 
-  test("the database keeps two owner keys even without the application lock", async () => {
+  test("the database keeps the keys an owner needs even without the application lock", async () => {
     const { keys } = await owner();
+    await requireOwnerPasskeys(db.operator, 2);
     const extra = new SoftAuthenticator();
     await folk.enroll(
       await folk.stepUp(await folk.login(keys[0]), keys[0], { purpose: "add_key" }),

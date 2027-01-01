@@ -13,6 +13,7 @@ import { audit, auditRefusal } from "./audit.ts";
 import { ASSURANCE_VERSION } from "./authentication.ts";
 import { correlation } from "./correlation.ts";
 import { enqueue } from "./outbox.ts";
+import { ownerNeeds } from "./owner-passkeys.ts";
 import { isPlain } from "./plain.ts";
 import {
   after,
@@ -44,7 +45,6 @@ const CEREMONY_LIFETIME = 2 * MINUTE;
 const PROOF_LIFETIME = 5 * MINUTE;
 /** Well past any use of a ceremony or its proof. The audit log is the lasting record. */
 const CEREMONY_RETENTION = 60 * MINUTE;
-const OWNER_KEYS = 2;
 
 export interface Site {
   readonly loginOrigin: string;
@@ -198,7 +198,7 @@ export async function finishRegistration(
   site: Site,
   sessionSecret: string,
   input: { ceremony: string; label: string; response: RegistrationResponseJSON },
-): Promise<{ activated: boolean; remaining: number }> {
+): Promise<{ remaining: number }> {
   const session = requirePasskey(await requireSession(context, sessionSecret));
   const actor = { kind: "principal", id: session.principalId } as const;
   return auditRefusal(context, { type: "credential.added", actor }, async () => {
@@ -233,11 +233,9 @@ export async function finishRegistration(
           ${credentialDeviceType === "multiDevice"}, ${credentialBackedUp}, ${label}, ${now})`;
         await tx`UPDATE iam.ceremonies SET verified_at = ${now} WHERE id = ${ceremony.id}`;
         await audit(tx, { at: now, type: "credential.added", actor, targetId: credentialId });
-        if (session.kind === "login") return { activated: false, remaining: 0 };
-        // Others may add more ways to sign in, and then finish.
-        const [owner] =
-          await tx`SELECT 1 FROM iam.owners WHERE principal_id = ${session.principalId}`;
-        return owner ? activateWhenReady(tx, now, session) : { activated: false, remaining: 0 };
+        // Nobody is activated here. They may add a spare first, and then finish.
+        const { remaining } = await ownerNeeds(tx, session.principalId);
+        return { remaining };
       });
     } catch (error) {
       // A credential ID belongs to one account forever.
@@ -255,23 +253,18 @@ export async function finishEnrollment(context: Context, sessionSecret: string):
     context.sql.begin(async (tx) => {
       await lockAdministration(tx);
       const now = await holdSession(tx, context, session);
-      const { activated } = await activateWhenReady(tx, now, session);
-      if (!activated) throw new Refused("last_credential");
+      await activateWhenReady(tx, now, session);
     }),
   );
 }
 
-/** Ordinary accounts need any one credential. An owner needs two passkeys. */
+/** Ordinary accounts need any one credential. An owner needs as many passkeys as the installation says. */
 async function activateWhenReady(tx: Tx, now: Date, session: SessionView) {
   const id = session.principalId;
-  const [facts] = await tx<[{ is_owner: boolean; keys: number; credentials: number }]>`
-    SELECT EXISTS (SELECT 1 FROM iam.owners WHERE principal_id = ${id}) AS is_owner,
-      iam.usable_keys(${id})::int AS keys,
-      (SELECT count(*)::int FROM iam.credentials WHERE principal_id = ${id} AND revoked_at IS NULL) AS credentials`;
-  const remaining = facts.is_owner
-    ? Math.max(0, OWNER_KEYS - facts.keys)
-    : Number(facts.credentials === 0);
-  if (remaining > 0) return { activated: false, remaining };
+  const { isOwner, remaining } = await ownerNeeds(tx, id);
+  const [credential] = await tx`SELECT 1 FROM iam.credentials
+    WHERE principal_id = ${id} AND revoked_at IS NULL LIMIT 1`;
+  if (!credential || remaining > 0) throw new Refused("last_credential");
   const [activated] = await tx`
     UPDATE iam.principals SET state = 'active', version = version + 1
     WHERE id = ${id} AND state IN ('pending', 'recovering') RETURNING id`;
@@ -280,12 +273,11 @@ async function activateWhenReady(tx: Tx, now: Date, session: SessionView) {
     WHERE principal_id = ${id} AND kind = 'enrollment' AND revoked_at IS NULL`;
   const actor = { kind: "principal", id } as const;
   await audit(tx, { at: now, type: "principal.activated", actor, targetId: id });
-  if (facts.is_owner) {
+  if (isOwner) {
     const [opened] = await tx`UPDATE iam.installation SET state = 'active', activated_at = ${now}
       WHERE state = 'pending' RETURNING state`;
     if (opened) await audit(tx, { at: now, type: "installation.activated", actor, targetId: id });
   }
-  return { activated: true, remaining: 0 };
 }
 
 export async function beginLogin(
@@ -531,16 +523,15 @@ export async function revokeCredential(
       const now = await holdSession(tx, context, session);
       const proof = await findProof(tx, now, session, "revoke_key", credentialId);
       await useProof(tx, now, proof.id);
-      const [facts] = await tx<
-        [{ keys: number; is_password: boolean; is_owner: boolean; other_ready: boolean }]
-      >`
-      SELECT iam.usable_keys(${session.principalId})::int AS keys,
+      const [facts] = await tx<[{ is_password: boolean; other_ready: boolean }]>`
+      SELECT
         EXISTS (SELECT 1 FROM iam.credentials WHERE id = ${credentialId} AND kind = 'password') AS is_password,
-        EXISTS (SELECT 1 FROM iam.owners WHERE principal_id = ${session.principalId}) AS is_owner,
         iam.other_owner_ready(${session.principalId}) AS other_ready`;
-      if (!facts.is_password && facts.keys <= 1) throw new Refused("last_credential");
-      if (facts.is_owner && !facts.other_ready && facts.keys <= OWNER_KEYS)
-        throw new Refused("last_owner");
+      const { isOwner, keys, needed } = await ownerNeeds(tx, session.principalId);
+      if (!facts.is_password && keys <= 1) throw new Refused("last_credential");
+      // The same rules as in the database.
+      if (isOwner && keys < needed) throw new Refused("last_credential");
+      if (isOwner && !facts.other_ready && keys <= needed) throw new Refused("last_owner");
       const [revoked] = await tx`UPDATE iam.credentials SET revoked_at = ${now}
       WHERE id = ${credentialId} AND principal_id = ${session.principalId} AND revoked_at IS NULL RETURNING id`;
       if (!revoked) throw new Refused("not_found");
@@ -607,8 +598,9 @@ export async function listCredentials(
 }
 
 export interface EnrollmentState {
-  /** Passkeys an owner still has to add. */
+  /** Passkeys an owner needs, and how many of them are still to be added. */
   needed: number;
+  remaining: number;
   isOwner: boolean;
   added: CredentialView[];
 }
@@ -616,13 +608,6 @@ export async function enrollmentState(
   context: Context,
   session: SessionView,
 ): Promise<EnrollmentState> {
-  const { sql } = context;
-  const [facts] = await sql<[{ is_owner: boolean; keys: number }]>`
-    SELECT EXISTS (SELECT 1 FROM iam.owners WHERE principal_id = ${session.principalId}) AS is_owner,
-      iam.usable_keys(${session.principalId})::int AS keys`;
-  return {
-    needed: facts.is_owner ? Math.max(0, OWNER_KEYS - facts.keys) : 0,
-    isOwner: facts.is_owner,
-    added: await listCredentials(context, session),
-  };
+  const { isOwner, needed, remaining } = await ownerNeeds(context.sql, session.principalId);
+  return { needed, remaining, isOwner, added: await listCredentials(context, session) };
 }

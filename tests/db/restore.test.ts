@@ -104,7 +104,7 @@ test("R01 afterwards the owner recovers offline and lets people in again one by 
   const { session } = await redeem(db.runtime, code.secret);
   const key = new SoftAuthenticator();
   await folk.enroll(session, key);
-  await folk.enroll(session, new SoftAuthenticator());
+  await finishEnrollment(db.runtime, session);
   await folk.login(key);
   const again = await reissueInvitation(db.runtime, w.boss.id, w.robin.id);
   const { session: setup } = await redeem(db.runtime, again.secret);
@@ -126,7 +126,7 @@ test("R01 an owner who left after the backup can be removed again", async () => 
   const { session } = await redeem(db.runtime, code.secret);
   await folk.enroll(session, new SoftAuthenticator());
   expect(await leaves(gone.id)).toBe("not_authorized");
-  await folk.enroll(session, new SoftAuthenticator());
+  await finishEnrollment(db.runtime, session);
   expect(await leaves(gone.id)).toBe("succeeded");
   expect(await leaves(w.boss.id)).toBe("last_owner");
   const left = "state <> 'removed' AND id IN (SELECT principal_id FROM iam.owners)";
