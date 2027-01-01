@@ -22,6 +22,7 @@ import { unfinishedApplications } from "./lifecycle.ts";
 import { counted, createMetrics } from "./metrics.ts";
 import { requireMatchingKey, Vault } from "./passwords.ts";
 import { cerbosEvaluator, noticing } from "./policy.ts";
+import { noteAnswer, noteStart } from "./policy-history.ts";
 import { askAtStart } from "./policy-questions.ts";
 import { NO_POLICIES, startPolicies } from "./policy-start.ts";
 import { createPortal } from "./portal/app.ts";
@@ -73,9 +74,17 @@ const cerbos = cerbosEvaluator({
   revision: config.policyVersion,
   tls: await workloadTls(config, config.policyService),
 });
-const noticed = noticing(cerbos, systemRuntime.now);
+const answering = Promise.withResolvers<void>();
+const noticed = noticing(cerbos, systemRuntime.now, answering.resolve);
 const { expected, clientIds, ...decided } = await startPolicies(config, noticed.evaluator);
 const startedAt = systemRuntime.now();
+// Only for the portal to show, so nothing waits for it and nothing depends on it.
+noteStart(sql, expected)
+  .then(async (id) => {
+    await answering.promise;
+    await noteAnswer(sql, id);
+  })
+  .catch((error) => log({ warning: "The policy history was not written", failure: error?.name }));
 // Applications get their own connections, so a flood of checks cannot hold up sign-in.
 const checks = await connectDatabase(config.database, 20);
 const issuer = hydraIssuer({

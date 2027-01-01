@@ -117,7 +117,7 @@ export function cerbosEvaluator(service: PolicyService): PolicyEvaluator {
 }
 
 /** Remembers when a trustworthy answer last came, and when one last did not. The evaluator accepts only the expected revision. */
-export function noticing(evaluator: PolicyEvaluator, now: () => Date) {
+export function noticing(evaluator: PolicyEvaluator, now: () => Date, first = () => {}) {
   let answered: Date | null = null;
   let failed: Date | null = null;
   return {
@@ -126,7 +126,9 @@ export function noticing(evaluator: PolicyEvaluator, now: () => Date) {
         failed = now();
         throw error;
       });
+      const isFirst = answered === null;
       answered = now();
+      if (isFirst) first();
       return answer;
     }) satisfies PolicyEvaluator,
     answeredAt: () => answered,

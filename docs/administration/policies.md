@@ -6,6 +6,8 @@ A policy may name only applications and resources that are in the settings. If i
 
 The [portal](portal.md) shows what the installed policies need, on the page of each application and wherever you give access. *Applications*, *Policies* has all of them. If a condition is in words and nothing supplies its signal, it says that this can never be true. For conditions shown as written it does not say so, so check those yourself.
 
+*Versions so far*, at the end of that page, lists the files the login service was started with, when each version first answered, and starts with wrong files. A version that never answered points to a failed deployment. Why it failed is only known to the tool that deploys. An upgrade that was refused before the login service started is not listed.
+
 ## Change and pack them
 
 With `ssoctl`, in the folder of [your installation](../operations/ssoctl.md#the-folder):

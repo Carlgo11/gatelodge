@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { ADMIN_CLIENT, resolveUsable } from "./access.ts";
+import { type PastStart, policyHistory } from "./policy-history.ts";
 import type { PolicyFiles } from "./policy-package.ts";
 import { type Context, Refused, type Tx } from "./runtime.ts";
 import type { Selector } from "./selectors.ts";
@@ -54,3 +55,10 @@ export async function showPolicies<Report extends PolicyReport | NoPolicies>(
   );
   return report();
 }
+
+/** Which versions the service was started with before. */
+export const showPolicyHistory = ({ sql, runtime, open }: Context, reader: PolicyReader) =>
+  sql.begin("isolation level repeatable read read only", async (tx): Promise<PastStart[]> => {
+    await requirePolicyReader(tx, runtime.now(), open, reader);
+    return policyHistory(tx);
+  });

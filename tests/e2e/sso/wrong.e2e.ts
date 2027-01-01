@@ -75,6 +75,8 @@ test("PV7 with wrong policies people sign in, and no application opens in any wa
   await expect(page).toHaveURL(`${ADMIN}/policies`);
   await expect(page.getByRole("main")).toContainText("Nobody can open an application");
   await expect(page.getByRole("main")).toContainText("not the expected office_1");
+  await page.getByText("Versions so far").click();
+  await expect(page.locator(".versions li").first()).toContainText("not the expected office_1");
   await page.goto(`${ADMIN}/audit?view=decisions`);
   await page.locator("main details summary").first().click();
   await expect(page.getByRole("main")).toContainText("Expected policiesNone.");

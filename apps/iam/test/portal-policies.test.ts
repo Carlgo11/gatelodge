@@ -363,3 +363,25 @@ test("PV1 a download has the name of the file only if that is plain", () => {
   for (const name of ['a".yaml', "a\r\nx: y.yaml", "../a.yaml", "a.html", "", "a.yaml\n"])
     expect(attachment(name)).toBe("attachment");
 });
+
+test("PV12 the page lists the versions so far, and never calls one verified", async () => {
+  const startedAt = new Date("2026-01-02T03:04:00Z");
+  const one = { revision: REVISION, digest: DIGEST, problem: null, startedAt };
+  const history = [
+    { ...one, answeredAt: null },
+    { revision: null, digest: null, problem: "<b>bad</b>", startedAt, answeredAt: null },
+    { ...one, answeredAt: new Date("2026-01-02T05:06:00Z") },
+  ];
+  const markup = mainOf(
+    await policiesPage({ ...shell, policies: report({ files }) }, {}, "", [], history),
+  );
+  const text = textOf(markup.slice(markup.indexOf("Versions so far")));
+  expect(text).toMatch(/Never answered.*Wrong files.*First answered 2026-01-02 05:06 UTC/s);
+  expect(text).not.toMatch(/verified|active|loaded/i);
+  expect(markup).toContain("&lt;b&gt;bad");
+
+  const policies = { problem: "broken", startedAt };
+  const wrong = mainOf(await policiesPage({ ...shell, policies }, {}, "", [], history));
+  expect(wrong).toContain("Versions so far");
+  expect(await page({})).not.toContain("Versions so far");
+});

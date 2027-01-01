@@ -329,6 +329,10 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await expect(page.getByRole("main")).not.toContainText("null");
   await expect(page.locator("main form, main button")).toHaveCount(0);
   await expect(page.getByRole("main")).toContainText("Last answered");
+  // PV12: what the service was started with before.
+  await page.getByText("Versions so far").click();
+  await expect(page.locator(".versions li")).toHaveCount(1);
+  await expect(page.locator(".versions li")).toContainText("First answered");
   await shoot(page, "19-policies");
   await page.getByText("Details").click();
   await expect(page.getByText("Not verified")).toBeVisible();

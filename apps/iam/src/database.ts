@@ -63,6 +63,7 @@ const SERVICE_RIGHTS: Record<string, Rights> = {
     rp_sessions: true,
     sessions: true,
     used_challenges: ["application_id", "challenge_digest", "request_digest"],
+    policy_starts: true,
   },
   INSERT: {
     audit_events: [
@@ -93,6 +94,7 @@ const SERVICE_RIGHTS: Record<string, Rights> = {
     idempotency: true,
     provider_sessions: true,
     used_challenges: ["application_id", "challenge_digest", "request_digest"],
+    policy_starts: ["revision", "digest", "problem"],
   },
   UPDATE: {
     installation: ["state", "activated_at"],
@@ -125,6 +127,7 @@ const SERVICE_RIGHTS: Record<string, Rights> = {
     changes: ["applied_at"],
     idempotency: ["request_digest", "result", "expires_at"],
     provider_sessions: ["session_id", "authentication_event_id"],
+    policy_starts: ["answered_at"],
   },
   DELETE: { ceremonies: true, password_secrets: true },
 };

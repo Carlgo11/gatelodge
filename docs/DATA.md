@@ -20,6 +20,7 @@ IAM keeps everything in one PostgreSQL database, in the schema `iam`. It needs P
 | `operations` | Changes an application asked a person to confirm, with the values shown |
 | `changes` | Changes an owner prepared: request, shown effects, expiry and time made. Never an invitation code |
 | `audit_events` | Sequence, UTC time, type, actor, target, outcome, reason code, correlation ID and details. Append-only |
+| `policy_starts` | The policy files the login service was started with: version, digest, or what was wrong, the time, and when that version first answered. Nothing about people, and no decision reads it. Kept for good, one row for each change |
 | `outbox`, `deliveries` | The queue of sign-outs for the issuer. The login service can add to it, and reads only the view `deliveries`, which leaves out what was queued |
 | `idempotency` | Lets a caller of the group functions repeat a request safely for 24 hours. The portal does not need it |
 
@@ -56,6 +57,12 @@ Migration 0025 brought one, for the offline role:
 | Role | On | May |
 |---|---|---|
 | `iam_operator` | `installation.owner_passkeys` | Set [how many passkeys an owner needs](IDENTITY.md#how-many-passkeys-an-owner-needs), from 1 to 5 |
+
+Migration 0026 brought these:
+
+| Role | On | May |
+|---|---|---|
+| `iam_runtime` | `policy_starts` | Read it, add a row, and set once when its version answered. The database sets the time of the start. No other change, no deleting |
 
 Since 0024 a new grant on a resource of a removed application is refused for every role. One that is written at the same moment as the removal can remain. It opens nothing, and removing again ends it. The service itself waits for a removal and refuses.
 

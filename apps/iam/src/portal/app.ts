@@ -31,7 +31,12 @@ import {
   showOwner,
   showPerson,
 } from "../directory.ts";
-import { type NoPolicies, type PolicyReport, showPolicies } from "../policies.ts";
+import {
+  type NoPolicies,
+  type PolicyReport,
+  showPolicies,
+  showPolicyHistory,
+} from "../policies.ts";
 import { after, type Context, MINUTE, Refused } from "../runtime.ts";
 import type { Brands } from "../web/branding.ts";
 import { Rejected } from "../web/errors.ts";
@@ -411,7 +416,10 @@ export function createPortal({
   });
   app.get("/policies", async (c) => {
     const { target, unusable } = targetOf((name) => c.req.query(name));
-    return c.html(policiesPage(await shell(c), target, searchOf(c), unusable));
+    const signed = await shell(c);
+    const reader = { clientId: ADMIN_CLIENT, reference: reference(c) };
+    const history = await showPolicyHistory(context, reader);
+    return c.html(policiesPage(signed, target, searchOf(c), unusable, history));
   });
   app.get("/policies/source", async (c) => c.html(sourcePage(await shell(c), c.req.query("file"))));
   app.get("/policies/source/download", async (c) => {

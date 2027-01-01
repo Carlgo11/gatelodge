@@ -2,6 +2,7 @@ import { html } from "hono/html";
 import type { ConditionView, RuleView } from "../explain.ts";
 import { defused } from "../plain.ts";
 import type { NoPolicies, PolicyReport } from "../policies.ts";
+import type { PastStart } from "../policy-history.ts";
 import { explained, type Line, linesOf, noted, ruleFor, type Target } from "../requirements.ts";
 import { Refused } from "../runtime.ts";
 import type { Selector } from "../selectors.ts";
@@ -15,7 +16,11 @@ import { shortVersion } from "./words.ts";
 /** Without a tab, because nothing can be done here. */
 const PLACE = { section: "applications", inside: true } as const;
 /** For owners who had the portal open already. Nobody can newly open it now. */
-const noPoliciesPage = ({ policies: _, ...shell }: Signed, { problem, startedAt }: NoPolicies) =>
+const noPoliciesPage = (
+  { policies: _, ...shell }: Signed,
+  { problem, startedAt }: NoPolicies,
+  history: readonly PastStart[] = [],
+) =>
   portalPage(
     shell,
     { ...PLACE, title: "Policies" },
@@ -27,8 +32,19 @@ const noPoliciesPage = ({ policies: _, ...shell }: Signed, { problem, startedAt 
         ${fact("Service started with them", when(startedAt))}
         ${fact("What to do", "Deploy files that work, with their version, and restart the service and the policy service.")}
       </dl>
-    </section>`,
+    </section>${versions(history)}`,
   );
+/** What the service was started with. Nothing here was verified, and a version is only ever "answered". */
+const versions = (history: readonly PastStart[]) =>
+  history.length === 0
+    ? ""
+    : html`<details class="card versions"><summary>Versions so far</summary><ul role="list">
+        ${history.map(
+          ({ revision, problem, startedAt, answeredAt }) => html`<li>
+            <strong>${revision === null ? "Wrong files" : shortVersion(revision)}</strong>
+            <span>From ${when(startedAt)}</span>
+            <span>${revision === null ? problem : answeredAt ? html`First answered ${when(answeredAt)}` : "Never answered"}</span></li>`,
+        )}</ul></details>`;
 
 const NAME = /^[a-z][a-z0-9_]{0,62}$/;
 /** What the catalog accepts. A key can be any text. */
@@ -111,8 +127,9 @@ export function policiesPage(
   target: Target = {},
   search = "",
   unusable: TargetName[] = [],
+  history: readonly PastStart[] = [],
 ) {
-  if ("problem" in shell.policies) return noPoliciesPage(shell, shell.policies);
+  if ("problem" in shell.policies) return noPoliciesPage(shell, shell.policies, history);
   const { revision, uncovered, selectors, answeredAt, timeZone: zone } = shell.policies;
   const files = explained(shell.policies);
   const isTarget = Object.keys(target).length > 0;
@@ -179,7 +196,7 @@ export function policiesPage(
       <section class="card policies" aria-label="Policies">${blocks}
         ${isPart && shown === 0 ? none(search ? "Nothing matches that." : `No ${isUnread ? "other " : ""}line can apply to this${isUnread ? "." : ", so it is refused."}`) : ""}
       </section>
-      <p>Every line also needs a grant, or for this portal an owner. Lines for the same action are alternatives. What no policy allows is refused.</p>`,
+      <p>Every line also needs a grant, or for this portal an owner. Lines for the same action are alternatives. What no policy allows is refused.</p>${isPart ? "" : versions(history)}`,
   );
 }
 const stateOf = ({ revision }: PolicyReport, more: Content | string = "") =>

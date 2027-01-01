@@ -115,4 +115,6 @@ helm rollback gatelodge 1 -n gatelodge --wait
 
 **`0025_owner_passkeys.sql` can stay** when you go back. An earlier service runs with it, and asks owners for two passkeys at their next setup. **If you asked for 3 or more, first run `ssoctl owner passkeys 2`**, or no owner can finish setting up or recovering there. An earlier version has no such command. If you are back already, run `UPDATE iam.installation SET owner_passkeys = 2` as `iam_operator`. If you undo it anyway, owners with one passkey go on, but no longer count as [the owner who stays](../IDENTITY.md#how-many-passkeys-an-owner-needs). So first run `ssoctl owner passkeys 2` and have each of them add one.
 
+**`0026_policy_history.sql` has to be undone** when you go back. It drops only the list of earlier policy versions.
+
 The database still lists that migration as applied, so an upgrade with the earlier version is refused, and one with the later version does not repeat it. Before you go forward again, run the whole migration file by hand as `iam_migrate`. If Hydra itself changed version, only the backup from before the upgrade brings it back.

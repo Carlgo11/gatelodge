@@ -955,6 +955,20 @@ pre {
   flex-basis: 100%;
   order: 1;
 }
+.versions {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+}
+.versions summary {
+  cursor: pointer;
+}
+.versions li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  padding: 0.6rem 0;
+  overflow-wrap: anywhere;
+}
 .state .facts {
   max-width: 44rem;
   margin: 0.6rem 0 0;
