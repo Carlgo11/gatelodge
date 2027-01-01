@@ -6,6 +6,7 @@
 !apps/*/package.json
 !apps/iam/src
 !apps/ssoctl/src
+!apps/workbench/src
 !policies
 !deploy/dev/postgres/init.sh
 !deploy/dev/compose.yml

@@ -15,7 +15,7 @@
     "test:integration": "bun tests/integration/run.ts",
     "test:e2e": "bun tests/e2e/run.ts",
     "verify": "bun scripts/verify.ts",
-    "test:cerbos": "bun tests/cerbos/run.ts && bun tests/cerbos/facts.ts && bun tests/cerbos/needs.ts && bun tests/cerbos/selectors.ts",
+    "test:cerbos": "bun tests/cerbos/run.ts && bun tests/cerbos/facts.ts && bun tests/cerbos/needs.ts && bun tests/cerbos/selectors.ts && bun tests/cerbos/workbench.ts",
     "test:db": "bun tests/db/run.ts",
     "test:login": "bun tests/e2e/login/run.ts",
     "test:chart": "bun tests/chart/run.ts",

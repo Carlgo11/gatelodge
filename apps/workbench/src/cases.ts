@@ -375,9 +375,8 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
         if (expected === null) return void unsure.push({ name: `${where}: ${words}`, question });
         cases.push({ name: `${where}: ${words}`, question, expected: expected ? "allow" : "deny" });
       };
-      found.forEach((facts, at) =>
-        add(at === 0 ? "everything fits" : `everything fits, way ${at + 1}`, facts),
-      );
+      for (const [at, facts] of found.entries())
+        add(at === 0 ? "everything fits" : `everything fits, way ${at + 1}`, facts);
       add("without a grant", { ...good, granted: false });
       found.forEach((facts, at) => {
         for (const condition of conditionsIn(nodes, selectors))

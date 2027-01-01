@@ -43,7 +43,7 @@ test("P2-3 the example is shown completely, and writing what is there changes no
 test("P2-3 a change touches only its place, and comments stay", () => {
   const rules = rulesIn(files());
   const [rule] = rules;
-  (rule?.when[0] as { condition: { values: string[] } }).condition.values = ["SE", "DK"];
+  ((rule as Rule).when[0] as { condition: { values: string[] } }).condition.values = ["SE", "DK"];
   const [next] = changeDraft(files(), set(rules), catalog);
   const { gone, added } = difference(example, next?.text ?? "");
   expect(gone.map((line) => line.trim())).toEqual([

@@ -21,6 +21,26 @@ Packing writes a version into every file. It is the name you give and a digest o
 
 **Nothing stops an upgrade when your own tests fail.** Run `policy test` each time, and let your pipeline stop if it does not end with 0. It also finds what packing does not, such as shared variables that do not exist. It needs Docker.
 
+## Check a change before you pack it
+
+The policy workspace is a program of its own, without a page so far. It runs Cerbos itself, needs no network, and knows nothing of your installation but the two files you give it. No image of it is published yet, so build it. In the folder of this repository:
+
+```sh
+docker build -t gatelodge-workbench -f apps/workbench/Dockerfile .
+bun apps/iam/src/policy-tool.ts catalog applications.json Europe/Stockholm > catalog.json
+workbench() { docker run --rm --network none --read-only --tmpfs /tmp --user "$(id -u)" -v "$PWD:/work" -w /work gatelodge-workbench "$@"; }
+workbench check my-policies catalog.json
+workbench compare old-policies my-policies catalog.json
+```
+
+- The catalog lists applications, resources and signals. It holds no person, group or grant.
+- `check` makes up cases from the rules, on both sides of each limit, and lets Cerbos decide them and your own. It ends with 1 if anything is wrong, such as a condition that lets people in when a signal is missing.
+- `compare` lists the cases that two versions decide differently. Other requests may differ too.
+- `cases` writes the made-up cases to `generated_test.yaml`, so that `policy test` runs them as well. Pack the folder afterwards.
+- `try FOLDER CATALOG QUESTION` decides one question from a JSON file, in the form that the login service asks it.
+
+Rules that it cannot put into words are left as they are and named in a warning.
+
 ## Without `ssoctl`
 
 ```sh

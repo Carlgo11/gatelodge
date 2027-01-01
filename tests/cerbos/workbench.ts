@@ -189,6 +189,33 @@ try {
   await expect(["compare", at("old"), at("old"), known], 0, same);
   await expect(["check", at("old"), at("question.json")], 1, /is no catalog/);
   await expect(["check"], 2, /Usage/);
+  // Its image, with nothing to reach and nowhere to write but a folder in memory.
+  const root = join(import.meta.dir, "../..");
+  const built = await Bun.$`docker build -q -f apps/workbench/Dockerfile .`
+    .cwd(root)
+    .nothrow()
+    .quiet();
+  const id = built.stdout.toString().trim();
+  if (built.exitCode !== 0) problems.push(`The image: ${built.stderr.toString().slice(-600)}`);
+  else {
+    const limited = [
+      "--network",
+      "none",
+      "--read-only",
+      "--tmpfs",
+      "/tmp",
+      "--cap-drop",
+      "ALL",
+      "--user",
+      user,
+    ];
+    const ran =
+      await Bun.$`docker run --rm ${limited} -v ${place}:/work:ro -w /work ${id} compare old new catalog.json`
+        .nothrow()
+        .quiet();
+    if (ran.exitCode !== 0 || !changed.test(ran.stdout.toString()))
+      problems.push(`In the image: ${ran.exitCode}, ${ran.stdout}${ran.stderr}`.slice(0, 600));
+  }
   // A person's own case, which says what it is not.
   const own = (expected: "allow" | "deny") =>
     caseFile(OWN, [{ name: "mine", question, expected }], "draft_1").text;

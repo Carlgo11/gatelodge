@@ -9,7 +9,7 @@ Start with a test that fails for the right reason, then make it pass. Test the d
 | `bun run check` | Strict types, lint and formatting | No |
 | `bun run test:unit` | Unit tests, with a clock the test controls. Also follows the links in the documentation | No |
 | `bun run test:policy` | Compiles the policies with the pinned Cerbos and runs their test cases | Yes |
-| `bun run test:cerbos` | Keeps a known fault of the pinned Cerbos on record, and fails when a version behaves differently. Compares the check of expressions with what Cerbos does. `SEED=2` makes up other expressions | Yes |
+| `bun run test:cerbos` | Keeps a known fault of the pinned Cerbos on record, and fails when a version behaves differently. Compares the check of expressions with what Cerbos does. Compares the made-up cases of the [policy workspace](administration/policies.md#check-a-change-before-you-pack-it) with its decisions, and runs its image without a network. `SEED=2` makes up other expressions and rules | Yes |
 | `bun run test:db` | Domain and HTTP suites on a disposable PostgreSQL, with a fresh database for each test | Yes |
 | `bun run test:integration` | Isolated services, migrations, and what each workload may reach | Yes |
 | `bun run test:e2e` | How the pinned Hydra behaves, with a stand-in for the login service. Repeat it before changing Hydra's version | Yes |
