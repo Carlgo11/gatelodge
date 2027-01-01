@@ -179,7 +179,11 @@ describe("P05 what the portal shows", () => {
   });
 
   test("the portal knows whose session it is", async () => {
-    expect(await showOwner(db.runtime, owner)).toEqual({ id: w.boss.id, name: "Owner" });
+    expect(await showOwner(db.runtime, owner)).toEqual({
+      id: w.boss.id,
+      name: "Owner",
+      email: "owner@example.test",
+    });
   });
 });
 

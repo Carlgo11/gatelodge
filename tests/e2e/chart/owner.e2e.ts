@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { LOGIN } from "../enroll.ts";
+import { LOGIN, signOut } from "../enroll.ts";
 import { ADMIN, firstSignIn } from "./first.ts";
 
 test("D01 PV10 the first owner signs in to the portal, before and after an upgrade and a lockout", async ({
@@ -14,8 +14,7 @@ test("D01 PV10 the first owner signs in to the portal, before and after an upgra
     expect.poll(() => existsSync(`/exchange/${moment}`), { timeout: 300_000 }).toBe(true);
   const signInAgain = async () => {
     await page.goto(`${LOGIN}/`);
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(page).toHaveURL(`${LOGIN}/login`);
+    await signOut(page);
     await signIn();
   };
   seen("signed-in");
@@ -29,7 +28,7 @@ test("D01 PV10 the first owner signs in to the portal, before and after an upgra
 
   await when("locked-out");
   await signInAgain();
-  await expect(page.getByText("This account can't open the portal")).toBeVisible();
+  await expect(page.getByText("This account can't open Administration")).toBeVisible();
   seen("locked-out-seen");
 
   await when("recovered");

@@ -23,10 +23,10 @@ const known = (id: string) => {
   return id;
 };
 
-export const showOwner = (context: Context, reference: string): Promise<Portrait> =>
+export const showOwner = (context: Context, reference: string) =>
   asOwner(context, reference, async (tx, _now, { principalId }) => {
-    const [owner] = await tx<[Portrait]>`
-      SELECT id, display_name AS name FROM iam.principals WHERE id = ${principalId}`;
+    const [owner] = await tx<[Portrait & { email: string }]>`
+      SELECT id, display_name AS name, email FROM iam.principals WHERE id = ${principalId}`;
     return owner;
   });
 export interface Portrait {

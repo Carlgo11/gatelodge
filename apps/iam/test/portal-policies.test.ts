@@ -44,10 +44,10 @@ const project = file("project", [
 ]);
 const files = [file("application", [["open", has("open")]]), project];
 
-test("PV1 the page belongs to Applications and has no tab", async () => {
+test("PV1 the page belongs to Applications and is no section of its own", async () => {
   const markup = String(await policiesPage({ ...shell, policies: report() }));
-  expect(markup).toMatch(/href="\/applications" aria-current="true">Applications/);
-  expect(/<nav.*<\/nav>/s.exec(markup)?.[0]).not.toContain("Policies");
+  expect(markup).toMatch(/href="\/applications" aria-current="true">.*?Applications/s);
+  expect(/<nav.*?<\/nav>/s.exec(markup)?.[0]).not.toContain("Policies");
   expect(mainOf(markup)).toContain('class="back" href="/applications"');
 });
 

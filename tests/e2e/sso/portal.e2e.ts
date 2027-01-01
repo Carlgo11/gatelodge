@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openMenu } from "../enroll.ts";
 import { Keys } from "../keys.ts";
 import { ADMIN, DEMO, enroll, ID, newcomer, ownerIn, passkey, shoot } from "./helpers.ts";
 
@@ -219,11 +220,11 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/q=Kim\+Berg/);
   await page.locator("summary", { hasText: "Suspended" }).first().click();
-  await expect(page.locator("details[open]")).toContainText(me.username);
+  await expect(page.locator("main details[open]")).toContainText(me.username);
   await shoot(page, "11-audit");
   // The reference of one event finds what else its request did, and days leave out the rest.
   const reference = await page
-    .locator("details[open] dl > div", { hasText: "Reference" })
+    .locator("main details[open] dl > div", { hasText: "Reference" })
     .locator("dd")
     .innerText();
   await page.getByRole("searchbox").fill(reference);
@@ -238,7 +239,7 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.getByRole("searchbox").fill("added to a group");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/q=added/);
-  await expect(page.locator("summary").first()).toContainText("Added to a group");
+  await expect(page.locator("main summary").first()).toContainText("Added to a group");
   await page.getByLabel("Show").selectOption("Refusals");
   await expect(page).toHaveURL(/view=refusals/);
 
@@ -339,19 +340,23 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(file);
   await shoot(page, "20-source");
   await page.goto(ADMIN);
+  await openMenu(page);
   await page.getByRole("link", { name: "My apps" }).click();
   await expect(page).toHaveURL(`${ID}/`);
   await expect(page.getByRole("link", { name: "Administration" })).toHaveAttribute("href", ADMIN);
   await shoot(page, "17-apps");
-  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  await openMenu(page);
+  await page.getByRole("link", { name: "My profile" }).click();
   await page.locator("[data-credential] summary").first().click();
   await shoot(page, "18-profile");
-  await page.getByRole("link", { name: "People" }).click();
+  await openMenu(page);
+  await page.getByRole("link", { name: "Administration" }).first().click();
   await expect(page).toHaveURL(`${ADMIN}/people`);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await openMenu(page);
+  await page.getByRole("button", { name: "Close administration" }).click();
   await expect(page).toHaveURL(`${ADMIN}/signed-out`);
-  // Only the portal was closed. It opens again without a prompt, because the login session lives.
-  await page.getByRole("link", { name: "Sign in to the portal" }).click();
+  // It opens again without a prompt, because the login session lives.
+  await page.goto(ADMIN);
   await expect(page).toHaveURL(`${ADMIN}/people`);
 
   await page.goto(kimPage);
@@ -370,6 +375,61 @@ test("P05 someone who is no owner is told so, once, without a loop", async ({ pa
   await newcomer(page);
   await page.goto(ADMIN);
   await passkey(page).click();
-  await expect(page.getByRole("heading")).toHaveText("This account can't open the portal");
+  await expect(page.getByRole("heading")).toHaveText("This account can't open Administration");
   await expect(page).toHaveURL(new RegExp(`^${ADMIN}/auth/callback`));
+});
+
+test("W1-1 W1-2 W1-3 the menu and the sections work with keys, on a phone, and up to signing out", async ({
+  page,
+}) => {
+  page.setDefaultTimeout(15_000);
+  const violations: string[] = [];
+  page.on("console", (message) => {
+    if (/content security policy/i.test(message.text())) violations.push(message.text());
+  });
+  await ownerIn(page);
+  const menu = page.locator("summary[aria-label^=Account]");
+  const closes = page.getByRole("button", { name: "Close administration" });
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(closes).toBeVisible();
+  await shoot(page, "26-menu");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "My profile" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(closes).toBeHidden();
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole("heading", { name: "People" }).click();
+  await expect(closes).toBeHidden();
+
+  const sections = page.getByRole("navigation", { name: "Administration" });
+  await expect(sections.getByRole("link", { name: "People" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await sections.getByRole("link", { name: "System information" }).click();
+  await expect(page.getByRole("main")).toContainText(`People sign in at${ID}`, {
+    useInnerText: false,
+  });
+  await shoot(page, "27-system");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(sections).toHaveCount(0);
+  await page.locator("summary.here").click();
+  await shoot(page, "28-sections");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await sections.getByRole("link", { name: "Groups" }).click();
+  await expect(page).toHaveURL(`${ADMIN}/groups`);
+
+  await openMenu(page);
+  await page.getByRole("link", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(`${ID}/sign-out`);
+  await shoot(page, "29-sign-out");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(`${ID}/signed-out`);
+  await shoot(page, "30-signed-out");
+  // Administration is over as well, and asks for a passkey.
+  await page.goto(`${ADMIN}/people`);
+  await expect(page).toHaveURL(new RegExp(`^${ID}/login`));
+  expect(violations).toEqual([]);
 });

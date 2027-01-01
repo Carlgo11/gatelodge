@@ -9,7 +9,7 @@ import { fact, when } from "./shell.ts";
 export const appsPage = (shell: Signed, apps: MyApp[], address: (id: string) => string | null) =>
   portalPage(
     shell,
-    { title: "My apps", section: "apps", on: "login" },
+    { title: "My apps", on: "login" },
     apps.length === 0
       ? html`<p>You have no apps yet.</p>`
       : html`<ul class="apps">${apps.map((app) => {
@@ -48,7 +48,7 @@ export const profilePage = (
 ) =>
   portalPage(
     shell,
-    { title: "Profile", section: "profile", on: "login" },
+    { title: "My profile", on: "login" },
     html`<div class="columns">
       <div>
         ${card(

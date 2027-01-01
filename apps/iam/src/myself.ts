@@ -10,6 +10,7 @@ export interface MyApp {
 export interface MyApps {
   id: string;
   name: string;
+  email: string;
   owner: boolean;
   guest: boolean;
   /** Who answers for a guest, and when the account ends. */
@@ -22,7 +23,7 @@ export interface MyApps {
  * The person comes from the session only. A policy can still ask for a new sign-in or refuse.
  */
 export async function showMyApps(context: Context, loginSession: string): Promise<MyApps> {
-  const { principalId, displayName } = await requireSession(context, loginSession, "login");
+  const { principalId, displayName, email } = await requireSession(context, loginSession, "login");
   const now = context.runtime.now();
   const [[facts], rows] = await Promise.all([
     context.sql<[Pick<MyApps, "owner" | "guest" | "sponsor" | "expiresAt">]>`
@@ -44,5 +45,5 @@ export async function showMyApps(context: Context, loginSession: string): Promis
     if (resource === "") apps.set(clientId, { clientId, name, rights: [] });
     else apps.get(clientId)?.rights.push({ resource, action });
   }
-  return { id: principalId, name: displayName, ...facts, apps: [...apps.values()] };
+  return { id: principalId, name: displayName, email, ...facts, apps: [...apps.values()] };
 }

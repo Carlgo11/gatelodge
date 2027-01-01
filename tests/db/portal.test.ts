@@ -16,7 +16,7 @@ import { endSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
 import { loadBrand } from "../../apps/iam/src/web/branding.ts";
 import { tokenFor } from "../../apps/iam/src/web/shared.ts";
-import { Browser, config } from "./browser.ts";
+import { Browser, config, ORIGIN } from "./browser.ts";
 import { freshDatabase, outcome } from "./database.ts";
 import { anotherOwner } from "./owners.ts";
 import { people } from "./people.ts";
@@ -185,6 +185,37 @@ describe("P05 getting into the portal", () => {
       }
     // Signing out of the portal is only for the portal's own session.
     expect(await outcome(w.open(w.robin.key))).toBe("succeeded");
+  });
+
+  test("W1-2 closing administration leaves the sign-in, and the link to sign out ends nothing", async () => {
+    await enter();
+    expect((await portal.post("/auth/logout")).json).toEqual({ next: "/signed-out" });
+    const closed = (await page("/signed-out")).text;
+    expect(closed).toContain("You are still signed in");
+    for (const path of ["/", "/sign-out"]) expect(closed).toContain(`href="${ORIGIN}${path}"`);
+    expect((await login.open("/")).response.status).toBe(200);
+
+    await enter();
+    const asked = await login.open("/sign-out");
+    expect(asked.text).toContain('data-action="logout"');
+    // Following a link, from wherever, ends nothing.
+    expect((await page("/people")).status).toBe(200);
+  });
+
+  test("W1-2 signing out on the login site closes administration at once", async () => {
+    await enter();
+    await login.open("/sign-out");
+    expect((await login.post("/logout")).status).toBe(200);
+    expect((await page("/people")).to).toBe("/auth/login");
+  });
+
+  test("W1-3 system information shows nothing from the private network", async () => {
+    await enter();
+    const { status, text } = await page("/system");
+    expect(status).toBe(200);
+    expect(text).toContain(config.issuer);
+    for (const secret of ["internal", "/etc/", "postgres", "iam_runtime", "10.10.0.2"])
+      expect(text).not.toContain(secret);
   });
 
   test("a suspended owner is out at once", async () => {
@@ -410,8 +441,8 @@ describe("S02 a change from the form to the result", () => {
     const today = db.runtime.runtime.now().toISOString().slice(0, 10);
     const day = await portal.open(`/audit?view=refusals&from=${today}&until=${today}`);
     expect(day.text).toContain("Refused");
-    expect((await portal.open("/audit?view=refusals&until=2020-01-01")).text).not.toContain(
-      "<details",
+    expect((await portal.open("/audit?view=refusals&until=2020-01-01")).text).toContain(
+      "Nothing here.",
     );
     expect((await page("/audit?from=yesterday")).status).toBe(400);
   });

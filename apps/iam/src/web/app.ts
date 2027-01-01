@@ -33,6 +33,7 @@ import {
 import { type Context, digestOf, newSecret, Refused } from "../runtime.ts";
 import {
   endSession,
+  findPrevious,
   hasOpenApplications,
   listSessions,
   resolveSession,
@@ -45,7 +46,14 @@ import { Rejected } from "./errors.ts";
 import { appsPage, profilePage } from "./home.ts";
 import { AttemptLimit } from "./limits.ts";
 import { offered } from "./methods.ts";
-import { enrollmentPage, errorPage, invitationPage, loginPage } from "./pages.ts";
+import {
+  enrollmentPage,
+  errorPage,
+  invitationPage,
+  loginPage,
+  signedOutPage,
+  signOutPage,
+} from "./pages.ts";
 import {
   body,
   type C,
@@ -252,7 +260,7 @@ export function createApp({
   /** The person's own pages, for whoever signed in with whatever method. */
   const homeShell = (c: C, me: MyApps, profile: boolean) => ({
     ...shell(c),
-    person: { id: me.id, name: me.name },
+    person: { id: me.id, name: me.name, email: me.email },
     profile,
     login: config.loginOrigin,
     portal: me.owner && config.portal ? config.adminOrigin : null,
@@ -303,6 +311,13 @@ export function createApp({
           }),
         );
   });
+  // Only asks. Another site can lead here, so the button has to be pressed.
+  app.get("/sign-out", async (c) =>
+    (await findPrevious(context, sessionCookie(c)))
+      ? c.html(signOutPage(shell(c)))
+      : c.redirect("/login"),
+  );
+  app.get("/signed-out", (c) => c.html(signedOutPage(brand)));
   app.get("/consent", async (c) => {
     const challenge = challengeOf(c, "consent_challenge");
     const answer = await answerConsent(signIn, challenge, sessionCookie(c));

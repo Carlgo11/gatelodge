@@ -1,5 +1,6 @@
 import { createHash, createHmac } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openMenu, signOut } from "../enroll.ts";
 import { Keys } from "../keys.ts";
 
 import { DEMO, ID, newcomer, OTHER, passkey, steward } from "./helpers.ts";
@@ -49,8 +50,7 @@ test("O01 O02 one passkey opens two applications, each with its own session", as
   await expect(page.locator("#state")).toHaveText("Signed in");
   await page.goto(`${ID}/profile`);
   await expect(page.locator("[data-session]")).toContainText("Demo");
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(`${ID}/login`);
+  await signOut(page);
   expect(await read(page, DEMO)).toBe(401);
   expect(await silent(page, DEMO)).toBe("login_required");
 });
@@ -130,8 +130,7 @@ test("O03 S07 a forced login renews one application's evidence and leaves the ot
   // Both still belong to one session, so one sign-out ends both.
   await page.goto(`${ID}/profile`);
   await expect(page.locator("[data-session]")).toHaveCount(1);
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(`${ID}/login`);
+  await signOut(page);
   expect([await read(page, DEMO), await read(page, OTHER)]).toEqual([401, 401]);
 });
 
@@ -289,7 +288,10 @@ test("K01 K02 a password and a code open what accepts them, and a passkey opens 
   await page.goto(`${ID}/profile`);
   await expect(page).toHaveURL(`${ID}/`);
   await expect(page.getByRole("link", { name: "Demo" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Profile" })).toHaveCount(0);
+  await openMenu(page);
+  await expect(page.getByRole("link", { name: "My apps" })).toBeVisible();
+  for (const name of ["My profile", "Administration"])
+    await expect(page.getByRole("link", { name })).toHaveCount(0);
   expect(await silent(page, OTHER)).toBe("login_required");
   await page.goto(`${OTHER}/auth/login`);
   await expect(page.getByText("To continue to Other")).toBeVisible();

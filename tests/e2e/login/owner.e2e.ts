@@ -1,14 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { enroll, LOGIN, redeem } from "../enroll.ts";
+import { enroll, LOGIN, openMenu, redeem, signOut } from "../enroll.ts";
 import { Keys } from "../keys.ts";
 
 async function signIn(page: Page) {
   await page.goto(`${LOGIN}/login`);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "My apps" })).toBeVisible();
-  await page.getByRole("link", { name: "Profile", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+  await openMenu(page);
+  await page.getByRole("link", { name: "My profile" }).click();
+  await expect(page.getByRole("heading", { name: "My profile" })).toBeVisible();
 }
 
 test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, browser }) => {
@@ -78,8 +79,7 @@ test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, bro
   await page.getByRole("button", { name: "Remove Old laptop" }).click();
   await expect(page.locator("[data-credential]")).toHaveCount(2);
 
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(`${LOGIN}/login`);
+  await signOut(page);
   await keys.use("laptop");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("status")).toContainText("couldn't be verified");

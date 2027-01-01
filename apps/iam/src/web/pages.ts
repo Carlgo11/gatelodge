@@ -111,6 +111,23 @@ export const errorPage = (brand: Brand, correlationId: string, code: string) => 
   );
 };
 
+/** For whoever comes from Administration, which can't end the sign-in itself. */
+export const signOutPage = (shell: Shell) =>
+  page(
+    shell,
+    "Sign out?",
+    html`<p>This ends your sign-in in this browser, and Administration with it.</p>
+      <form method="post" data-action="logout"><button>Sign out</button></form>
+      <p><a href="/">Back to My apps</a></p>`,
+  );
+export const signedOutPage = (brand: Brand) =>
+  page(
+    { brand, csrf: "" },
+    "You're signed out",
+    html`<p>Some apps keep a sign-in of their own. Sign out there as well if others use this computer.</p>
+      <p><a href="/login">Sign in again</a></p>`,
+  );
+
 export const invitationPage = (shell: Shell) =>
   page(
     shell,

@@ -4,7 +4,7 @@ import type { NoPolicies, PolicyReport } from "../policies.ts";
 import { type Content, documentOf, mark, outcome, type Shell } from "../web/shell.ts";
 
 export interface Signed extends Shell {
-  person: Portrait;
+  person: Portrait & { email: string };
   /** Null for everyone who may not open the portal. */
   portal: string | null;
   login: string;
@@ -13,14 +13,13 @@ export interface Signed extends Shell {
   /** Only in the portal, for whoever may read them. */
   policies?: PolicyReport | NoPolicies;
 }
-type Section = "apps" | "profile" | "people" | "applications" | "groups" | "audit";
-const SECTIONS: Record<Section, { name: string; path: string; on: "login" | "portal" }> = {
-  apps: { name: "My apps", path: "/", on: "login" },
-  profile: { name: "Profile", path: "/profile", on: "login" },
-  people: { name: "People", path: "/people", on: "portal" },
-  applications: { name: "Applications", path: "/applications", on: "portal" },
-  groups: { name: "Groups", path: "/groups", on: "portal" },
-  audit: { name: "Audit log", path: "/audit", on: "portal" },
+type Section = "people" | "groups" | "applications" | "audit" | "system";
+const SECTIONS: Record<Section, { name: string; picture: keyof typeof PATHS }> = {
+  people: { name: "People", picture: "person" },
+  groups: { name: "Groups", picture: "group" },
+  applications: { name: "Applications", picture: "apps" },
+  audit: { name: "Audit log", picture: "log" },
+  system: { name: "System information", picture: "info" },
 };
 
 const PATHS = {
@@ -34,6 +33,11 @@ const PATHS = {
   log: "M3 11a9 9 0 1 1 1 6M3 5v6h6M12 7v5l3 2",
   code: "m8 7-5 5 5 5M16 7l5 5-5 5",
   out: "M7 17 17 7M8 7h9v9",
+  person: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
+  apps: "M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 8h.1",
+  leave: "M10 4H4v16h6M9 12h11M16 8l4 4-4 4",
+  tools: "M4 6h16M4 12h16M4 18h16",
 } as const;
 export const icon = (name: keyof typeof PATHS) =>
   html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}" /></svg>`;
@@ -55,7 +59,7 @@ export const tile = (name: string) => {
 
 interface Head {
   title: string;
-  /** Where the page belongs, and whether it is the page of the section itself. */
+  /** Where the page belongs in Administration, and whether it is only below that section. */
   section?: Section;
   inside?: boolean;
   about?: Content | string;
@@ -65,48 +69,69 @@ interface Head {
   /** A question to answer first. The page leads nowhere else. */
   asking?: boolean;
 }
+/** A disclosure with ordinary links, so it opens without a script and the keys work as on any page. */
+const accountMenu = ({ person, portal, login, profile }: Signed, on: "login" | "portal") => {
+  const at = on === "login" ? "" : login;
+  return html`<details class="menu">
+    <summary aria-label="Account, ${person.name}">${face(person.name)}<span>${person.name}</span>${icon("next")}</summary>
+    <ul>
+      <li class="self">${person.name}<small>${person.email}</small></li>
+      ${profile ? html`<li><a href="${at}/profile">${icon("person")}My profile</a></li>` : ""}
+      <li><a href="${at}/">${icon("apps")}My apps</a></li>
+      ${on === "login" && portal ? html`<li><a href="${portal}">${icon("tools")}Administration</a></li>` : ""}
+      ${
+        on === "login"
+          ? html`<li class="apart"><button type="button" data-action="logout">${icon("leave")}Sign out</button></li>`
+          : html`<li class="apart"><button type="button" data-action="logout">${icon("close")}<span>Close administration<small>You stay signed in</small></span></button></li>
+            <li><a href="${login}/sign-out">${icon("leave")}Sign out</a></li>`
+      }
+    </ul>
+  </details>`;
+};
+const sections = (current: Section | undefined, inside: boolean) =>
+  html`<nav class="sections" aria-label="Administration"><ul>${Object.entries(SECTIONS).map(
+    ([id, { name, picture }]) =>
+      html`<li><a href="/${id}" ${id === current ? html`aria-current="${inside ? "true" : "page"}"` : ""}>${icon(picture)}${name}</a></li>`,
+  )}</ul></nav>`;
+
 export const portalPage = (
   shell: Signed,
   { title, section, inside = false, about = "", actions = "", on = "portal", asking }: Head,
   body: Content,
 ) => {
-  const { person, portal, login, profile } = shell;
-  const shown = Object.entries(SECTIONS).filter(
-    ([id, tab]) => (tab.on === "login" || portal) && (id !== "profile" || profile),
-  );
-  const to = (tab: (typeof SECTIONS)[Section]) =>
-    `${tab.on === on ? "" : tab.on === "login" ? login : portal}${tab.path}`;
-  const me = html`${face(person.name)}<span>${person.name}</span>`;
+  const { person } = shell;
+  const administers = on === "portal";
+  const here = section && SECTIONS[section];
+  const main = html`<main ${asking ? html`class="asking"` : ""}>
+    ${section && here && inside ? html`<a class="back" href="/${section}">${icon("next")}${here.name}</a>` : ""}
+    <p id="done" role="status" hidden></p>
+    ${shell.policies && "problem" in shell.policies ? html`<p class="warning">The policy files are wrong, so nobody can open an application. <a href="/policies">See why</a></p>` : ""}
+    <div class="title">
+      <div><h1>${title}</h1>${about ? html`<p>${about}</p>` : ""}</div>
+      ${actions}
+    </div>
+    ${body} ${outcome}
+  </main>`;
   return documentOf(
     shell,
     title,
     { style: "portal", script: on === "login" ? "app" : "portal" },
-    html`<header>
+    html`<header ${administers ? html`class="admin"` : ""}>
         <div class="top">
-          <a class="brand" href="${to(SECTIONS.apps)}">${mark(shell.brand)}</a>
-          ${
-            asking
-              ? ""
-              : html`<nav aria-label="Pages">
-            ${shown.map(([id, tab]) => html`<a href="${to(tab)}" ${id === section ? html`aria-current="${inside ? "true" : "page"}"` : ""}>${tab.name}</a>`)}
-          </nav>`
-          }
-          <div class="me">
-            ${profile && !asking ? html`<a href="${to(SECTIONS.profile)}" aria-label="Your profile, ${person.name}">${me}</a>` : html`<div>${me}</div>`}
-            ${asking ? "" : html`<button type="button" class="link" data-action="logout">Sign out</button>`}
-          </div>
+          <a class="brand" href="/">${mark(shell.brand)}</a>
+          ${administers ? html`<span class="place-name">Administration</span>` : ""}
+          ${asking ? html`<div class="asked">${face(person.name)}<span>${person.name}</span></div>` : accountMenu(shell, on)}
         </div>
       </header>
-      <main ${asking ? html`class="asking"` : ""}>
-        ${section && inside ? html`<a class="back" href="${to(SECTIONS[section])}">${icon("next")}${SECTIONS[section].name}</a>` : ""}
-        <p id="done" role="status" hidden></p>
-        ${shell.policies && "problem" in shell.policies ? html`<p class="warning">The policy files are wrong, so nobody can open an application. <a href="/policies">See why</a></p>` : ""}
-        <div class="title">
-          <div><h1>${title}</h1>${about ? html`<p>${about}</p>` : ""}</div>
-          ${actions}
-        </div>
-        ${body} ${outcome}
-      </main>`,
+      ${
+        administers
+          ? html`<details class="switch">
+                <summary class="here">${here ? html`${icon(here.picture)}${here.name}` : html`${icon("tools")}Sections`}${icon("next")}</summary>
+                ${sections(section, inside)}
+              </details>
+              <div class="frame">${sections(section, inside)}${main}</div>`
+          : main
+      }`,
   );
 };
 

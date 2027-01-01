@@ -5,7 +5,7 @@ import type { Signed } from "../src/portal/layout.ts";
 export const shell = {
   brand: { name: "Example" },
   csrf: "",
-  person: { id: "", name: "Ada Example" },
+  person: { id: "", name: "Ada Example", email: "ada@example.test" },
   portal: "https://admin.example.test",
   login: "https://login.example.test",
   profile: true,
@@ -61,7 +61,7 @@ export const COUNTRY = 'P.attr.signals.country.code == "SE"';
 export const RISK = "P.attr.signals.risk.score == 3";
 export const ODD = 'P.attr.signals.country.code != "SE"';
 
-/** Without the header, which has the button to sign out on every page. */
+/** Without the header, which has the account menu. */
 export const mainOf = (page: unknown) => /<main.*<\/main>/s.exec(String(page))?.[0] ?? "";
 export const textOf = (markup: string) =>
   markup

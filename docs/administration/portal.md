@@ -10,12 +10,18 @@ The portal runs on a host of its own and is for owners only. Owners are admitted
 | Applications | See groups, people, session limits and what the policies need, and give access. The registry itself changes only [offline](applications.md) |
 | Policies, under Applications | Read the policies this service expects: each rule in a line, with what it needs besides the grant, and the source to copy or download. Names kinds of resource that no policy is about. Nothing there changes them |
 | Audit log | Filter by view, person and days in UTC, and search names, events or a reference. A refusal by policy leads to the rules that can apply to it today. Shows sign-outs that have not reached the issuer |
+| System information | Read where people sign in, the issuer, the limits of a sign-in, whether passwords are on, and the policy version this service expects. Says what the service can't know. Nothing there changes anything |
+
+The pages call the portal *Administration*. Its sections are on the left, or in one line that unfolds on a narrow screen. The menu with your name leads to your own pages and has two ways out:
+
+- **Close administration** ends only the portal's session. You stay signed in.
+- **Sign out** leads to the login site, which asks once and then ends your sign-in in this browser and the portal with it. Only the login site can end that, and a link alone never does. Applications [may keep a sign-in of their own](../integrations/compatibility.md).
 
 If the policy files are wrong, nobody can open an application. Every page then says so and leads to the reason.
 
 Lists of people, groups and applications stop at 200 entries and say so. Search to find the rest. The audit log has pages of 50. The reference on an error page finds every entry of that request in the audit log. There is none if the request itself was refused, which [only the log of the login service](../operations/troubleshooting.md) says. A decision for an application has the ID the application was given instead. If a portal session is over, the refusal is recorded for the person whose session it was, who need not be the one who tried.
 
-Two pages on the login host are for everyone:
+Two pages on the login host are for everyone. Their menu offers *Administration* to owners only:
 
 - `/` lists the applications that the person was given and that are on. The policies can still refuse one. One is linked if its client has a `launch` address.
 - `/profile` needs a sign-in with a passkey. People add, rename and revoke their own ways to sign in and end their own sessions. Only an owner changes a name or an address.

@@ -46,6 +46,7 @@ import {
   applicationsPage,
   auditPage,
   changePage,
+  closedPage,
   groupPage,
   groupsPage,
   invitePage,
@@ -56,6 +57,7 @@ import {
 } from "./pages.ts";
 import { attachment, policiesPage, sourceOf, sourcePage, targetOf } from "./policies.ts";
 import { type PortalSignIn, SignInFailed, type Transaction, transactionSchema } from "./signin.ts";
+import { systemPage } from "./system.ts";
 import { eventsNamed } from "./words.ts";
 
 export interface PortalOptions {
@@ -189,7 +191,7 @@ export function createPortal({
       if (!(error instanceof Refused)) throw error;
     }
   };
-  app.get("/signed-out", (c) => c.html(messagePage(brand, "signed_out")));
+  app.get("/signed-out", (c) => c.html(closedPage(brand, config.loginOrigin)));
 
   app.on(
     "POST",
@@ -267,6 +269,16 @@ export function createPortal({
   app.get("/applications/:id", async (c) => {
     const application = await showApplication(context, reference(c), c.req.param("id"));
     return c.html(applicationPage(await shell(c), application));
+  });
+  app.get("/system", async (c) => {
+    const signed = await shell(c);
+    const installation = {
+      login: config.loginOrigin,
+      issuer: config.issuer,
+      passwords: config.passwords !== undefined,
+      sessions: config.sessions,
+    };
+    return c.html(systemPage(signed, installation, signed.policies));
   });
   // For forms whose list was too long to offer whole.
   app.get("/api/v1/choices/:kind", async (c) => {

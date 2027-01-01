@@ -180,7 +180,7 @@ Applications that never ask this service keep their own sessions until those end
 ## No owner can sign in
 
 - **Everybody else is locked out too**: it is not the passkeys. See [the policy service](#the-policy-service-is-unavailable) and [the certificate](#the-site-does-not-answer-or-its-certificate-has-expired).
-- ***This account can't open the portal***: the person is no owner, or the policies refuse owners. [Replace the policies](../administration/policies.md#when-policies-lock-everyone-out).
+- ***This account can't open Administration***: the person is no owner, or the policies refuse owners. [Replace the policies](../administration/policies.md#when-policies-lock-everyone-out).
 - **The passkeys are lost**: [recover the owner](../administration/people.md#an-owner-lost-their-passkeys). If there is another owner, they can keep things running meanwhile.
 - **The first setup was never finished**: `ssoctl owner rotate`.
 

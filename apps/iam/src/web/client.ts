@@ -185,7 +185,7 @@ const actions: Record<string, (element: HTMLElement) => Promise<unknown>> = {
   },
   async logout() {
     await post("/logout");
-    location.assign("/login");
+    location.assign("/signed-out");
   },
 };
 const field = (form: HTMLElement, name: string) =>

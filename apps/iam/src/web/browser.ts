@@ -29,6 +29,16 @@ export async function send<T>(
   throw new Failure(message + reference, answer.error);
 }
 
+const menu = document.querySelector<HTMLDetailsElement>("details.menu");
+document.addEventListener("click", (event) => {
+  if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+});
+menu?.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !menu.open) return;
+  menu.open = false;
+  menu.querySelector("summary")?.focus();
+});
+
 /** Nothing else can be pressed until the returned function is called. */
 export function hold(element: HTMLElement): () => void {
   // Methods the destination does not accept stay disabled.

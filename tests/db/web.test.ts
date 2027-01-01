@@ -264,6 +264,36 @@ describe("login service flow", () => {
     expect((await browser.open("/profile")).response.status).toBe(302);
   });
 
+  test("W1-2 the question about signing out is for whoever has something to end", async () => {
+    const { browser } = await activeOwner();
+    const old = browser.cookies.get("__Host-sso-session") ?? "";
+    expect((await browser.open("/sign-out")).text).toContain("Sign out?");
+    // Opening it changed nothing, and asking without the token of a page does not either.
+    expect((await browser.open("/profile")).response.status).toBe(200);
+    const forged = await browser.send("/logout", { body: {}, headers: { "x-csrf-token": "x" } });
+    expect(forged.status).toBe(403);
+    const elsewhere = { origin: config.adminOrigin };
+    expect((await browser.send("/logout", { body: {}, headers: elsewhere })).status).toBe(403);
+    expect((await browser.open("/profile")).response.status).toBe(200);
+    await browser.post("/logout");
+    for (const cookie of ["", old, "x".repeat(43)]) {
+      browser.cookies.set("__Host-sso-session", cookie);
+      const { response } = await browser.open("/sign-out");
+      expect([response.status, response.headers.get("location")]).toEqual([302, "/login"]);
+    }
+    const after = await browser.open("/signed-out");
+    expect([after.response.status, after.text.includes("Some apps keep a sign-in")]).toEqual([
+      200,
+      true,
+    ]);
+  });
+
+  test("W1-2 a sign-in that went idle can still be ended there", async () => {
+    const { browser } = await activeOwner();
+    db.clock.advance(31 * MINUTE);
+    expect((await browser.open("/sign-out")).text).toContain("Sign out?");
+  });
+
   test("verification failures look the same from outside", async () => {
     const { keys } = await activeOwner();
     const browser = await browserAt("/login");

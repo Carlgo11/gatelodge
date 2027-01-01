@@ -50,9 +50,8 @@ const FAILED: [title: string, text: string] = [
   "Something went wrong on our side. Wait a moment, then try again.",
 ];
 const MESSAGES: Record<string, [title: string, text: string]> = {
-  signed_out: ["You're signed out", "Only the portal was closed. Applications stay open."],
   access_denied: [
-    "This account can't open the portal",
+    "This account can't open Administration",
     "Only owners can. Sign in with an owner's passkey, or ask an owner for help.",
   ],
   no_transaction: ["Start again", "This sign-in was already used or began in another browser."],
@@ -69,11 +68,20 @@ export const messagePage = (brand: Brand, code: string, correlationId?: string) 
     { brand, csrf: "" },
     title,
     html`<p>${text}</p>
-      <p>${code === "not_found" ? html`<a href="/">Back to the portal</a>` : html`<a href="/auth/login">Sign in to the portal</a>`}</p>
+      <p>${code === "not_found" ? html`<a href="/">Back to Administration</a>` : html`<a href="/auth/login">Sign in to Administration</a>`}</p>
       ${correlationId ? html`<p class="quiet">Reference: ${correlationId}</p>` : ""}`,
     "portal",
   );
 };
+
+export const closedPage = (brand: Brand, login: string) =>
+  panePage(
+    { brand, csrf: "" },
+    "Administration is closed",
+    html`<p>You are still signed in.</p>
+      <p><a href="${login}/">My apps</a> · <a href="${login}/sign-out">Sign out</a></p>`,
+    "portal",
+  );
 
 const STATES: Record<PersonRow["state"], string> = {
   pending: "Invited",
