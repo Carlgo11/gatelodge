@@ -38,9 +38,9 @@ To turn it off, set `enabled: false`. The port, the certificate and the rule are
 | `sign_ins_total` | Completed sign-ins by `method` |
 | `sign_in_refusals_total` | Applications that were refused a sign-in, by [the reason in the log](troubleshooting.md#signing-in-to-an-application-fails) |
 | `decisions_total` | Access decisions: `allow`, `deny`, `step_up`, `unavailable`, and `refused` for a session that is not valid |
-| `events_total` | What the login service writes to the audit log, by `type` and `outcome` |
+| `events_total` | What the login service writes to the audit log, or leaves out because there are too many refusals, by `type` and `outcome` |
 | `policy_last_answer_timestamp_seconds`, `policy_last_failure_timestamp_seconds` | When the policy service last answered, and when it last did not |
-| `sign_outs` | Sign-outs the issuer has not confirmed: `waiting`, and `failed` for those that were given up |
+| `sign_outs` | Sign-outs the issuer has not confirmed: `waiting`, and `failed` for those that were given up. Missing if counting them took too long |
 | `database_up` | 1 if the database answered. Looked at every 15 seconds at most |
 | `certificate_expiry_timestamp_seconds` | When the certificates end that the login service uses |
 | `start_time_seconds` | When it started. Every count begins at zero then |
@@ -49,7 +49,7 @@ To turn it off, set `enabled: false`. The port, the certificate and the rule are
 
 ## Alerts
 
-A start, in the format of Prometheus. Choose your own limits.
+A start, in the format of Prometheus. Choose your own limits. If the CA of your database lives only for weeks, leave out `file="database-ca"` in `GatelodgeCertificateEnds`.
 
 ```yaml
 groups:

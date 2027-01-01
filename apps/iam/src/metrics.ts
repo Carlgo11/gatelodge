@@ -1,5 +1,7 @@
 // Numbers for a monitoring system. Labels are words of this program only, never anything that a
 // request, a person or the settings brought, so the page names nobody and does not grow with use.
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { SQL } from "bun";
 import type { AuditEvent } from "./audit.ts";
 
 interface Kind {
@@ -55,12 +57,35 @@ const count = (series: Series, labels: Labels, by = 1) => {
 // Otherwise the first one of a kind would not look like an increase.
 for (const decision of DECISIONS) count("gatelodge_decisions_total", { decision }, 0);
 for (const method of ["passkey", "password"]) count("gatelodge_sign_ins_total", { method }, 0);
+count("gatelodge_events_total", { type: "authentication.failed", outcome: "denied" }, 0);
 for (const part of PARTS)
   for (const answer of ["2xx", "3xx", "4xx", "5xx"])
     count("gatelodge_requests_total", { part, answer }, 0);
 
+type Counted = Omit<AuditEvent, "at">;
+/** Events of a transaction that can still be undone. */
+const waiting = new AsyncLocalStorage<Counted[]>();
 /** Every event that the audit log gets, and those it is spared because there are too many. */
-export function countEvent({ type, outcome = "success", details = {} }: Omit<AuditEvent, "at">) {
+export function countEvent(event: Counted) {
+  const held = waiting.getStore();
+  if (held) held.push(event);
+  else countNow(event);
+}
+/** Counts what a transaction says only once it is made. */
+export function countCommitted(sql: SQL): SQL {
+  const begin = sql.begin.bind(sql) as (...args: unknown[]) => Promise<unknown>;
+  const counting = async (...args: unknown[]) => {
+    const change = args.pop() as (tx: unknown) => unknown;
+    const held: Counted[] = [];
+    const result = await begin(...args, (tx: unknown) => waiting.run(held, () => change(tx)));
+    held.forEach(countNow);
+    return result;
+  };
+  return Object.assign(sql, { begin: counting as SQL["begin"] });
+}
+/** For a trial that is always undone. */
+export const uncounted = <T>(run: () => T): T => waiting.run([], run);
+function countNow({ type, outcome = "success", details = {} }: Counted) {
   count("gatelodge_events_total", { type, outcome });
   if (type === "access.decided") {
     const decision = DECISIONS.find((one) => one === details.decision) ?? "refused";
@@ -79,8 +104,9 @@ export const countRefusal = (reason: string) =>
 export const counted =
   (part: (typeof PARTS)[number], log: (line: object) => void) => (line: object) => {
     const { status, ms, route } = line as { status?: unknown; ms?: unknown; route?: unknown };
-    // The cluster asks for its own sake.
-    if (typeof status === "number" && typeof ms === "number" && route !== "/health") {
+    // The cluster asks for its own sake, without the name of a site.
+    const visited = route !== "/health" && status !== 421;
+    if (typeof status === "number" && typeof ms === "number" && visited) {
       count("gatelodge_requests_total", { part, answer: `${Math.floor(status / 100)}xx` });
       for (const limit of SECONDS)
         count(
@@ -99,7 +125,8 @@ export interface States {
   startedAt: Date;
   readonly policies: { answeredAt: Date | null; failedAt: Date | null };
   certificates: readonly (readonly [string, Date])[];
-  /** From the database. */
+  /** Fails if the database does not answer. */
+  database: () => Promise<unknown>;
   signOuts: () => Promise<{ waiting: number; failed: number }>;
 }
 const FRESH = 15_000;
@@ -109,15 +136,20 @@ export function createMetrics(
   states: States,
   { now, patience = 3000 }: { now: () => Date; patience?: number },
 ) {
-  let last: { at: number; signOuts: Promise<{ waiting: number; failed: number } | null> } | null =
-    null;
-  const signOuts = () => {
+  const inTime = <T>(answer: Promise<T>) =>
+    Promise.race([answer.catch(() => null), Bun.sleep(patience).then(() => null)]);
+  const look = async () => {
+    const [up, signOuts] = await Promise.all([
+      inTime(states.database().then(() => 1)),
+      inTime(states.signOuts()),
+    ]);
+    return { up: up ?? 0, signOuts };
+  };
+  let last: { at: number; seen: ReturnType<typeof look> } | null = null;
+  const database = () => {
     const at = now().getTime();
-    if (!last || at - last.at >= FRESH) {
-      const late = Bun.sleep(patience).then(() => null);
-      last = { at, signOuts: Promise.race([states.signOuts().catch(() => null), late]) };
-    }
-    return last.signOuts;
+    if (!last || at - last.at >= FRESH) last = { at, seen: look() };
+    return last.seen;
   };
   const write = async () => {
     const lines = new Map(counts);
@@ -125,13 +157,13 @@ export function createMetrics(
       if (value !== null)
         lines.set(key(name, labels), value instanceof Date ? value.getTime() / 1000 : value);
     };
-    const waiting = await signOuts();
+    const { up, signOuts } = await database();
     const { answeredAt, failedAt } = states.policies;
     state("gatelodge_start_time_seconds", states.startedAt);
     state("gatelodge_policy_last_answer_timestamp_seconds", answeredAt);
     state("gatelodge_policy_last_failure_timestamp_seconds", failedAt);
-    state("gatelodge_database_up", waiting ? 1 : 0);
-    for (const [name, value] of Object.entries(waiting ?? {}))
+    state("gatelodge_database_up", up);
+    for (const [name, value] of Object.entries(signOuts ?? {}))
       state("gatelodge_sign_outs", value, { state: name });
     for (const [file, ends] of states.certificates)
       state("gatelodge_certificate_expiry_timestamp_seconds", ends, { file });

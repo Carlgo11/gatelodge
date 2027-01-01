@@ -15,6 +15,7 @@ import {
   resetWithin,
 } from "./enrollment.ts";
 import { endDirectly, giveDirectly, groupSteps, POSTGRES_REFUSALS } from "./groups.ts";
+import { uncounted } from "./metrics.ts";
 import { findProof, useProof } from "./passkeys.ts";
 import { isPlain } from "./plain.ts";
 import {
@@ -824,7 +825,9 @@ async function preview(
 ): Promise<Effects> {
   try {
     await change.tx.savepoint(async (inner) => {
-      const { effects } = await makeAndCompare(definition, { ...change, tx: inner }, request);
+      const { effects } = await uncounted(() =>
+        makeAndCompare(definition, { ...change, tx: inner }, request),
+      );
       throw new Undo(effects);
     });
   } catch (error) {

@@ -5,6 +5,7 @@ const states = (more: Partial<States> = {}): States => ({
   startedAt: new Date(1_000),
   policies: { answeredAt: new Date(2_000), failedAt: null },
   certificates: [["client", new Date(3_000)]],
+  database: async () => 1,
   signOuts: async () => ({ waiting: 2, failed: 1 }),
   ...more,
 });
@@ -23,6 +24,7 @@ test("U3-4 says what the service knows, with zeros for what never happened", asy
     'gatelodge_sign_outs{state="waiting"} 2',
     'gatelodge_sign_outs{state="failed"} 1',
     'gatelodge_decisions_total{decision="unavailable"} 0',
+    'gatelodge_events_total{type="authentication.failed",outcome="denied"} 0',
   ])
     expect(text.split("\n")).toContain(line);
   // It never failed, which is not the same as at the beginning of 1970.
@@ -34,9 +36,13 @@ test("U3-4 answers without the database, also one that is silent", async () => {
     () => Promise.reject(new Error("x")),
     () => new Promise<never>(() => {}),
   ]) {
-    const text = await page(createMetrics(states({ signOuts }), { ...at, patience: 20 }));
+    const show = (more: Partial<States>) =>
+      page(createMetrics(states({ signOuts, ...more }), { ...at, patience: 20 }));
+    const text = await show({ database: signOuts });
     expect(text).toContain("gatelodge_database_up 0\n");
     expect(text).not.toContain("gatelodge_sign_outs{");
+    // Counting can take too long while everything else works.
+    expect(await show({})).toContain("gatelodge_database_up 1\n");
   }
 });
 
@@ -63,10 +69,13 @@ test("U3-3 counts requests by part and kind, never by what was asked for", async
   log({ route: "/internal/v1/secret-route", status: 503, ms: 300, client: "some-client" });
   log({ refused: "not_found" });
   expect(lines).toHaveLength(2);
+  // As the cluster asks whether the service lives.
+  counted("sign-in", () => {})({ route: "/", status: 421, ms: 1 });
   const text = await page(app);
   expect(text).toMatch(/gatelodge_requests_total\{part="private api",answer="5xx"\} [1-9]/);
   expect(text).toMatch(/gatelodge_request_seconds_bucket\{part="private api",le="0.25"\} 0/);
   expect(text).toMatch(/gatelodge_request_seconds_bucket\{part="private api",le="1"\} [1-9]/);
+  expect(text).toContain('gatelodge_requests_total{part="sign-in",answer="4xx"} 0\n');
   expect(text).not.toMatch(/secret-route|some-client/);
 });
 

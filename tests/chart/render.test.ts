@@ -872,6 +872,13 @@ test("D01 the edge believes another visitor address only from the named networks
   expect(protocol.match(/listen 8443 ssl proxy_protocol/g)).toHaveLength(3);
 });
 
+test("U3-1 the edge tries a failed connection once more, and keeps none", () => {
+  const edge = find("ConfigMap", "config").data?.["edge.conf"] ?? "";
+  const upstreams = [...edge.matchAll(/^upstream \w+ \{ (.*) \}$/gm)].map(([, one = ""]) => one);
+  expect(upstreams).toHaveLength(2);
+  for (const one of upstreams) expect(one).toMatch(/^(server [^;]+ max_fails=0; )\1keepalive 0;$/);
+});
+
 test("O07 the edge describes the issuer that is configured, with the routes it opens", () => {
   const { data } = find("ConfigMap", "config");
   const edge = data?.["edge.conf"] ?? "";

@@ -32,6 +32,7 @@ test("U3-5 the page is in the format, and the guide names everything in it", asy
       startedAt: new Date(),
       policies: { answeredAt: new Date(), failedAt: new Date() },
       certificates: [["client", new Date()]],
+      database: async () => 1,
       signOuts: async () => ({ waiting: 0, failed: 0 }),
     },
     { now: () => new Date() },

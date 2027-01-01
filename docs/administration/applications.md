@@ -20,7 +20,7 @@ applications:
 
 | Field | Meaning |
 |---|---|
-| `serviceIdentity` | The name in the application's certificate, in small letters |
+| `serviceIdentity` | The name in the application's certificate, in small letters. Not `metrics-reader`, which reads [the metrics](../operations/metrics.md) |
 | `name` | What people see |
 | `callbacks` | Exactly where the application takes people back after signing in. HTTPS only |
 | `launch` | Where people open it from their list. On a host of one of the callbacks. Without it the application is listed without a link |

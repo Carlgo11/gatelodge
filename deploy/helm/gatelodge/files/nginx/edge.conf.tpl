@@ -13,8 +13,9 @@ real_ip_recursive on;
 {{- $hydra := include "sso.host" (list . "hydra") }}
 # The same address twice, so that a connection that fails is tried once more. A node can send new ones
 # to the address of a replaced pod for two minutes. nginx does not repeat a POST that it has sent.
-upstream login { server {{ include "sso.host" (list . "iam") }}:8446 max_fails=0; server {{ include "sso.host" (list . "iam") }}:8446 max_fails=0; }
-upstream issuer { server {{ $hydra }}:8444 max_fails=0; server {{ $hydra }}:8444 max_fails=0; }
+# No connection is kept, because the other end may be closing it when a POST arrives.
+upstream login { server {{ include "sso.host" (list . "iam") }}:8446 max_fails=0; server {{ include "sso.host" (list . "iam") }}:8446 max_fails=0; keepalive 0; }
+upstream issuer { server {{ $hydra }}:8444 max_fails=0; server {{ $hydra }}:8444 max_fails=0; keepalive 0; }
 proxy_next_upstream error;
 server {
   {{ $listen }} default_server;

@@ -1,5 +1,6 @@
 import { SQL } from "bun";
 import type { Config } from "./config.ts";
+import { countCommitted } from "./metrics.ts";
 
 export async function connectDatabase(
   settings: Config["database"],
@@ -7,7 +8,7 @@ export async function connectDatabase(
   /** Others than those in the file. */
   roots?: string,
 ): Promise<SQL> {
-  return new SQL({
+  const sql = new SQL({
     adapter: "postgres",
     hostname: settings.host,
     port: settings.port,
@@ -23,6 +24,7 @@ export async function connectDatabase(
     // Changes are short. Whoever waits longer than this is behind something that is stuck.
     connection: { lock_timeout: "5s" },
   });
+  return countCommitted(sql);
 }
 
 /** Bun merges ambient PostgreSQL variables into explicit options. Remove them before connecting. */

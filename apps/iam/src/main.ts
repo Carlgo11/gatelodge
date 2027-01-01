@@ -187,6 +187,7 @@ const metricsServer = config.metrics
             return { answeredAt: noticed.answeredAt(), failedAt: noticed.failedAt() };
           },
           certificates: certificateEnds(certificates),
+          database: () => context.sql`SELECT 1`,
           signOuts: () => signOutStates(context),
         },
         systemRuntime,

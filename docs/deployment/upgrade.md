@@ -50,6 +50,7 @@ kubectl -n gatelodge logs -l app.kubernetes.io/component=policy-check --all-cont
 |---|---|
 | Settings the login service would not start with, such as a `launch` address on a host that is in none of the callbacks | Correct them |
 | An application that `register-applications` would refuse whatever is registered, such as a resource without actions | Correct it |
+| An application with `serviceIdentity: metrics-reader` | Give it another name. This one reads [the metrics](../operations/metrics.md) |
 | Another login or issuer host | [See below](#change-a-host) |
 | `applications` as a list | Write a map, with the client ID as [the name of each entry](../administration/applications.md#the-entry). Earlier versions of the chart read a list |
 | An application is missing | Add its file. To remove it, keep the file with [`state: removed`](../administration/applications.md#remove-an-application). Helm drops a whole list without a word when a file with a map follows it |

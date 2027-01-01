@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { SQL } from "bun";
 import { openApplications } from "../../apps/iam/src/config.ts";
+import { countCommitted } from "../../apps/iam/src/metrics.ts";
 import { migrate } from "../../apps/iam/src/migrate.ts";
 import type { ApplicationState } from "../../apps/iam/src/operator-answers.ts";
 import { type Context, type Runtime, systemRuntime } from "../../apps/iam/src/runtime.ts";
@@ -12,17 +13,19 @@ export const connect = async (
   max: number,
   connection: Record<string, string> = {},
 ) =>
-  new SQL({
-    adapter: "postgres",
-    hostname: "postgres",
-    port: 5432,
-    database,
-    username: role,
-    password: await Bun.file(`/run/secrets/sso/${role.replace("_", "-")}`).text(),
-    tls: false,
-    max,
-    connection,
-  });
+  countCommitted(
+    new SQL({
+      adapter: "postgres",
+      hostname: "postgres",
+      port: 5432,
+      database,
+      username: role,
+      password: await Bun.file(`/run/secrets/sso/${role.replace("_", "-")}`).text(),
+      tls: false,
+      max,
+      connection,
+    }),
+  );
 
 export class TestClock implements Runtime {
   constructor(private at = new Date("2030-01-01T00:00:00Z")) {}
