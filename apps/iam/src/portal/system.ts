@@ -10,15 +10,27 @@ export interface Installation {
   issuer: string;
   passwords: boolean;
   sessions: { absoluteMinutes: number; idleMinutes: number };
+  /** How many an owner needs. */
+  ownerPasskeys: number;
 }
 const lasting = (minutes: number) => {
   const [count, unit] = minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 };
 
+/** The same wherever facts are shown, so that a missing one is not taken for a good one. */
+export const unknownHere = card(
+  "unknown",
+  "Not checked here",
+  html`<ul>
+            ${row("", "Certificates, versions and running services", html`Run <code>ssoctl status</code> where you manage the installation`)}
+            ${row("", "Backups", "This service doesn't know whether any exist")}
+          </ul>`,
+);
+
 export const systemPage = (
   shell: Signed,
-  { login, issuer, passwords, sessions }: Installation,
+  { login, issuer, passwords, sessions, ownerPasskeys }: Installation,
   policies: PolicyReport | NoPolicies,
 ) =>
   portalPage(
@@ -38,6 +50,7 @@ export const systemPage = (
               ${fact("People sign in at", html`<code>${login}</code>`)}
               ${fact("Issuer, for applications", html`<code>${issuer}</code>`)}
               ${fact("Passwords with a code", passwords ? "On" : "Off")}
+              ${fact("Passkeys an owner needs", `${ownerPasskeys}`)}
               ${fact("A sign-in lasts at most", lasting(sessions.absoluteMinutes))}
               ${fact("And without use", lasting(sessions.idleMinutes))}
             </dl>
@@ -58,14 +71,7 @@ export const systemPage = (
         )}
       </div>
       <div>
-        ${card(
-          "unknown",
-          "Not checked here",
-          html`<ul>
-            ${row("", "Certificates, versions and running services", html`Run <code>ssoctl status</code> where you manage the installation`)}
-            ${row("", "Backups", "This service doesn't know whether any exist")}
-          </ul>`,
-        )}
+        ${unknownHere}
       </div>
     </div>`,
   );

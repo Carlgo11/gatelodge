@@ -10,7 +10,7 @@ import {
 } from "../../apps/iam/src/policies.ts";
 import { createPortal } from "../../apps/iam/src/portal/app.ts";
 import { SignInFailed } from "../../apps/iam/src/portal/signin.ts";
-import { registerApplication } from "../../apps/iam/src/registry.ts";
+import { readEntries, registerApplication } from "../../apps/iam/src/registry.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { endSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
@@ -231,7 +231,8 @@ describe("P05 getting into the portal", () => {
     for (const path of ["/", "/sign-out"])
       expect(await styles(login, (await login.open(path)).text)).toContain("#ff0044");
     // Said as a fact, for whoever looks after several.
-    expect(own[0]?.text).toContain("Example Organization");
+    for (const { text } of [own[0], own[2]].flatMap((one) => one ?? []))
+      expect(text).toContain('<span class="organization">Example Organization</span>');
   });
 
   test("W1-3 system information shows nothing from the private network", async () => {
@@ -324,16 +325,17 @@ describe("PV1 reading the policies this service expects", () => {
       `/people/${w.robin.id}`,
       "/groups",
       `/groups/${groupId}`,
-      "/applications/demo",
+      "/applications/demo/access",
+      "/applications/demo/requirements",
     ])
       expect((await page(path)).text, path).toContain(says);
     // Its project has another name, so no rule is about it.
-    const other = (await page("/applications/other")).text;
+    const other = (await page("/applications/other/requirements")).text;
     expect([other.includes(says), other.includes("Always refused by the policies")]).toEqual([
       false,
       true,
     ]);
-    expect((await page("/applications/admin")).text).toContain("Only being an owner");
+    expect((await page("/applications/admin/requirements")).text).toContain("Only being an owner");
     // Also in what a form finds by name, and only for groups that it is true of.
     await w.group("openers", [["application.open", w.demo.admission]], [[w.robin.id]]);
     const found = async (name: string) =>
@@ -342,7 +344,7 @@ describe("PV1 reading the policies this service expects", () => {
       );
     expect(await found("operators")).toEqual(["operators (Demo; policies limit some of it)"]);
     expect(await found("openers")).toEqual(["openers (Demo)"]);
-    const picks = (await page("/applications/demo")).text;
+    const picks = (await page("/applications/demo/access")).text;
     expect(picks).toMatch(/operators \([^)]*; policies limit some of it\)/);
     expect(picks).not.toMatch(/openers \([^)]*policies/);
     // A refusal by policy leads to what can apply to exactly that.
@@ -563,6 +565,7 @@ describe("the portal's pages", () => {
     const { groupId } = await w.admitted("<i>team</i>", [[w.robin.id]]);
     await db.root`UPDATE iam.principals SET display_name = '<script>x</script>' WHERE id = ${w.robin.id}`;
     const paths = [
+      "/overview",
       "/people",
       `/people/${w.robin.id}`,
       "/people?state=removed",
@@ -573,6 +576,13 @@ describe("the portal's pages", () => {
       "/audit",
       "/audit?view=all",
       "/applications/demo",
+      "/applications/demo/access",
+      "/applications/demo/configuration",
+      "/applications/demo/requirements",
+      "/applications/demo/activity",
+      "/applications/demo/activity?view=all",
+      "/applications/admin/configuration",
+      "/connect",
       "/groups?q=%3Ci%3E",
       "/audit?view=all&q=%3Cscript%3E",
       `/audit?view=all&person=${w.robin.id}`,
@@ -592,9 +602,168 @@ describe("the portal's pages", () => {
       `/people/${crypto.randomUUID()}`,
       "/groups/x",
       "/applications/x",
+      "/applications/demo/x",
+      "/applications/x/activity",
       "/api/v1/choices/owners",
     ])
       expect((await page(path)).status, path).toBe(404);
+  });
+
+  const wiki =
+    "name=%3Ci%3EWiki%3C%2Fi%3E&id=wiki&callback=https%3A%2F%2Fwiki.example.test%2Fcb&launch=&idle=60";
+  const from = (site: string) => ({ headers: { "sec-fetch-site": site } });
+  test("W4-4 the wizard writes a file, keeps nothing and takes no answers from elsewhere", async () => {
+    await enter();
+    const count = async () =>
+      (
+        await db.root`SELECT (SELECT count(*) FROM iam.applications) AS a,
+        (SELECT count(*) FROM iam.changes) AS c, (SELECT count(*) FROM iam.audit_events) AS e`
+      )[0];
+    const before = await count();
+    const shown = await portal.send(`/connect/file?${wiki}`, from("same-origin"));
+    const text = await shown.text();
+    expect([shown.status, text.includes("<i>Wiki")]).toEqual([200, false]);
+    const file = await portal.send(`/connect/download?${wiki}`, from("same-origin"));
+    expect(file.headers.get("content-disposition")).toContain('filename="wiki.yaml"');
+    expect(await file.text()).toContain('callbacks: ["https://wiki.example.test/cb"]');
+    for (const step of ["file", "download"])
+      for (const site of ["cross-site", "same-site", ""]) {
+        const { status, headers } = await portal.send(`/connect/${step}?${wiki}`, from(site));
+        expect([status, headers.get("location")], site).toEqual([302, "/connect"]);
+      }
+    const filled = await portal.send(`/connect?${wiki}`, from("cross-site"));
+    expect(await filled.text()).not.toContain("wiki.example.test");
+    // Also one that the settings no longer name.
+    await registerApplication(db.operator, { ...PORTAL, clientId: "wiki", name: "Old" });
+    const taken = await portal.send(`/connect/download?${wiki}`, from("same-origin"));
+    expect([taken.status, (await taken.text()).includes("is in use, or was once")]).toEqual([
+      400,
+      true,
+    ]);
+    const after = await count();
+    expect([after.c, after.a, after.e]).toEqual([before.c, `${+before.a + 1}`, `${+before.e + 1}`]);
+  });
+  test("W4-4 nobody but an owner gets the file", async () => {
+    for (const path of ["/connect", `/connect/file?${wiki}`, `/connect/download?${wiki}`])
+      expect((await portal.send(path, from("same-origin"))).status, path).toBe(302);
+  });
+
+  test("W4-3 activity shows what was decided about this application only", async () => {
+    await w.admitted("team", [[w.robin.id]]);
+    await enter();
+    const { reference } = await w.open(w.robin.key);
+    const ask = (action: string, resourceId: string) =>
+      check(db.runtime, w.policy, "demo", reference, { action, resourceId });
+    await ask("open", w.demo.admission);
+    await ask("deploy", w.staging);
+    const seen = async (path: string) => (await page(path)).text.match(/<details class="more">/g);
+    const decisions = await seen("/applications/demo/activity");
+    const refusals = await seen("/applications/demo/activity?view=refusals");
+    expect(decisions?.length).toBeGreaterThan(refusals?.length ?? 0);
+    expect(refusals).toHaveLength(1);
+    expect(await seen("/applications/other/activity?view=refusals")).toBeNull();
+    expect((await page("/applications/demo")).text).toContain("1 refused in the last 7 days");
+    // Access given to a group in it is a change of it.
+    expect((await page("/applications/demo/activity?view=changes")).text).toContain(
+      "Access given to a group",
+    );
+  });
+
+  test("W4-2 the configuration says where files and database differ, and not what it can't know", async () => {
+    await enter();
+    const path = "/applications/demo/configuration";
+    const unknown = (await page(path)).text;
+    expect(unknown).toContain("isn't known here");
+    expect(unknown).toContain("https://demo.example.test/auth/callback");
+    const configured = ["admin", "demo", "other"].map((clientId) => ({
+      clientId,
+      state: "enabled" as const,
+    }));
+    const entry = (clientId: string, name: string, policy = {}) => ({
+      ...{ clientId, name, policy, resources: [], actions: {} },
+    });
+    const catalog = readEntries(
+      configured,
+      [
+        entry("admin", PORTAL.name),
+        entry("demo", "Demo", { idleMinutes: 15 }),
+        entry("other", "X"),
+      ],
+      ["passkey"],
+    );
+    const signIn = { begin: async () => ({ url: "", transaction }), finish: async () => answer() };
+    const policies = () => shown;
+    const knowing = new Browser(
+      createPortal({ config, context: db.runtime, brand, signIn, policies, catalog, script: "" }),
+      ADMIN,
+    );
+    knowing.cookies = portal.cookies;
+    const { text } = await knowing.open(path);
+    expect(text).toMatch(/idleMinutes changes from \d+ to 15/);
+    expect(text).toContain("To finish the change, run <code>ssoctl app apply</code>");
+    expect(text).toContain("be done)");
+    expect((await knowing.open("/applications/admin/configuration")).text).not.toContain("differ.");
+  });
+
+  test("W3-1 the first steps follow from facts, and end by themselves", async () => {
+    await db.root`UPDATE iam.principals SET state = 'suspended' WHERE id = ${w.robin.id}`;
+    await enter();
+    const steps = async () => {
+      const { text } = await page("/overview");
+      const list = /<ol class="steps">.*?<\/ol>/s.exec(text)?.[0];
+      return list
+        ? [...list.matchAll(/<span class="step" (data-done)?/g)].map(([, d]) => !!d)
+        : null;
+    };
+    const keys = (await db.root`SELECT iam.usable_keys(${w.boss.id})::int AS n`)[0].n > 1;
+    expect(await steps()).toEqual([true, keys, true, false, false, false]);
+    await db.root`UPDATE iam.principals SET state = 'active' WHERE id = ${w.robin.id}`;
+    await w.admitted("team", [[w.robin.id]]);
+    expect(await steps()).toEqual([true, keys, true, true, true, false]);
+    // Put away in this browser only, and back again.
+    expect((await portal.post("/api/v1/steps", { hidden: true })).status).toBe(200);
+    expect(portal.cookies.get("__Host-sso-steps")).toBe("hidden");
+    expect(await steps()).toBeNull();
+    expect((await page("/overview")).text).toContain("Show the first steps");
+    await portal.post("/api/v1/steps", { hidden: false });
+    expect(await steps()).toHaveLength(6);
+    await w.open(w.robin.key);
+    expect(await steps()).toBeNull();
+    expect((await page("/overview")).text).not.toContain("Show the first steps");
+  });
+
+  test("W3-2 the overview says what is wrong, and where it can't look", async () => {
+    await w.admitted("team", [[w.robin.id]]);
+    await w.open(w.robin.key);
+    await enter();
+    const overview = async () => (await page("/overview")).text;
+    shown = { ...report, startedAt: new Date(db.clock.now().getTime() - 2 * MINUTE) };
+    const calm = await overview();
+    expect(calm).toContain("No answer since the start");
+    for (const said of ["Not checked here", "Backups", "ssoctl status", "Not known here"])
+      expect(calm).toContain(said);
+    expect(calm).toContain("The policy service has not answered");
+    shown = { ...report, answeredAt: db.clock.now() };
+    const after = await overview();
+    expect(after).not.toContain("has not answered");
+    shown = { problem: "project.yaml: secret detail", startedAt: db.clock.now() };
+    const wrong = await overview();
+    expect(wrong).toContain("The policy files are wrong");
+    expect(wrong).not.toContain("secret detail");
+    expect(wrong).not.toContain("Nothing that this service can see");
+  });
+
+  test("W4-5 people and groups come in pages, also past the end", async () => {
+    await enter();
+    await db.root`INSERT INTO iam.groups (id, label, created_at)
+      SELECT gen_random_uuid(), 'Team ' || lpad(n::text, 3, '0'), now() FROM generate_series(1, 120) n`;
+    const second = (await page("/groups?q=team&page=2")).text;
+    expect(second).toContain("51 to 100 of 120");
+    expect([second.includes("Team 050"), second.includes("Team 051")]).toEqual([false, true]);
+    expect(second).toContain('href="/groups?q=team&amp;page=3"');
+    expect((await page("/groups?page=9")).to).toBe("/groups");
+    for (const odd of ["0", "-1", "x", "1e9", "99999999"])
+      expect((await page(`/groups?page=${odd}`)).text, odd).toContain("1 to 50 of 120");
   });
 
   test("using it never extends the login session, and another site's link extends nothing", async () => {

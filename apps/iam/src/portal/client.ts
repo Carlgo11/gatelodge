@@ -11,7 +11,7 @@ const MESSAGES: Record<string, string> = {
   unchanged: "Nothing is different from before.",
   too_slow:
     "This took too long and was stopped. Nothing changed. Try again, or make smaller changes, one person at a time.",
-  last_owner: "This is the only owner who can sign in, so they have to stay.",
+  last_owner: "No other owner is ready to take over, so this one has to stay.",
   too_many_requests: "Too many changes are waiting. Finish them, or wait five minutes.",
   too_many_attempts: "Too many requests. Wait a minute, then try again.",
 };
@@ -138,7 +138,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>("form[data-change]
 /** Where the change was asked for, if that page still makes sense after it. */
 const beganAt = () => {
   const path = sessionStorage.getItem("began") ?? "";
-  return /^\/(people|groups|applications)\/[\w.-]+$/.test(path) ? path : null;
+  return /^\/(people|groups|applications)\/[\w.-]+(\/access)?$/.test(path) ? path : null;
 };
 // The login site can't know where that was, so its way out leads here first.
 if (location.hash === "#canceled") {
@@ -179,6 +179,13 @@ for (const button of document.querySelectorAll<HTMLElement>('[data-action="logou
         if (!(error instanceof Failure) || error.code !== "session_ended") throw error;
       }
       location.assign("/signed-out");
+    }),
+  );
+for (const button of document.querySelectorAll<HTMLElement>("[data-steps]"))
+  button.addEventListener("click", () =>
+    run(button, async () => {
+      await post("/api/v1/steps", { hidden: button.dataset.steps === "hidden" });
+      location.reload();
     }),
   );
 /** One dialog serves a whole list. What it is about comes from the button that opened it. */

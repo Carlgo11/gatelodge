@@ -6,6 +6,7 @@ import {
   listChoices,
   listGroups,
   listPeople,
+  PAGE,
   type PersonState,
   showApplication,
   showAudit,
@@ -107,7 +108,7 @@ describe("P05 what the portal shows", () => {
     expect(await find("sponsors", "a1")).toEqual([]);
     expect(await find("people", "%")).toEqual([]);
     const listed = await listGroups(db.runtime, owner);
-    expect([listed.groups.length, listed.total]).toEqual([LISTED, 301]);
+    expect([listed.groups.length, listed.total]).toEqual([PAGE, 301]);
   });
 
   test("nothing, unless the reference is an owner's live portal session", async () => {
@@ -172,10 +173,10 @@ describe("P05 what the portal shows", () => {
     expect(await groups()).toBe(2);
     await db.root`UPDATE iam.memberships SET revoked_at = now() WHERE valid_until IS NULL`;
     expect(await groups()).toBe(1);
-    expect((await listGroups(db.runtime, owner, "DOO")).groups.map((g) => g.label)).toEqual([
-      "door",
-    ]);
-    expect(await listGroups(db.runtime, owner, "%")).toEqual({ groups: [], total: 0 });
+    expect(
+      (await listGroups(db.runtime, owner, { search: "DOO" })).groups.map((g) => g.label),
+    ).toEqual(["door"]);
+    expect(await listGroups(db.runtime, owner, { search: "%" })).toEqual({ groups: [], total: 0 });
   });
 
   test("the portal knows whose session it is", async () => {

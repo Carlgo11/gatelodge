@@ -118,6 +118,13 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | W2-3 | Unit/DB/E2E/Chart | Only the offline role changes how many passkeys an owner needs, within 1 to 5, after it was shown what that means. If that changed meanwhile, it is refused. It is audited. It holds for the first owner, a further owner and recovery, and at *Finish* rather than when a passkey is added. |
 | W2-4 | DB | After the number is raised, owners below it still sign in, cannot revoke a passkey, and can come back from a suspension. They do not count as ready. Somebody who never finished cannot get around the number with a suspension. The profile says what is missing, and which passkeys can be synced. |
 | W2-5 | DB | An update from 0024 leaves owners as they are. What the version before writes still works. Taken back, two are needed again. |
+| W3-1 | Unit/DB | The first steps follow from facts and end by themselves. Hiding them is a cookie of this browser, and never hides what is wrong. |
+| W3-2 | Unit/DB | The overview names what is wrong and never calls anything fine that it did not see. It shows no reason why policy files are wrong. |
+| W4-1 | Unit/E2E | The pages of an application keep apart what is registered, assigned, needed by policies and decided. |
+| W4-2 | DB | The configuration page says where files and database differ, what can't be changed, and when it doesn't know. |
+| W4-3 | DB | Activity shows recorded decisions and changes of this application only. |
+| W4-4 | Unit/DB/E2E | The wizard's file passes the check before a deployment, whatever the name holds. What a deployment would refuse is refused beside its field. It changes and stores nothing, is for owners only, and ignores answers in a link from another site. |
+| W4-5 | DB | People and groups come in pages of 50. |
 | W5-1 | Unit/DB | With every setting of the branding given, Administration and the confirmation of its changes load no image and no color of the organization. They say its name and keep its text for help. |
 | W5-2 | Unit/DB | Sign-in and My apps can look different. What is missing comes from the shared settings. Without any setting all pages look like Gatelodge. |
 | W5-3 | Unit/Chart | A logo of another kind than its name says, or two that are too large together, are refused before an upgrade and by `ssoctl`, with the setting named. |

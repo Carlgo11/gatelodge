@@ -11,7 +11,7 @@ Two things about Grafana to accept first:
 
 ## 1. Describe it
 
-Make `../installation/applications/grafana.yaml`, with your host:
+Make `../installation/applications/grafana.yaml`, with your host. [The portal can write it](../administration/applications.md#write-the-file-in-the-portal) too:
 
 ```yaml
 applications:

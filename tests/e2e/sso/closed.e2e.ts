@@ -55,6 +55,7 @@ test("U2-6 a closed application says so, and the portal shows who gets access ba
   );
   await shoot(page, "21-closed-applications");
   await page.getByRole("link", { name: "Demo", exact: true }).click();
+  await page.getByRole("link", { name: "Access", exact: true }).click();
   await expect(page.getByRole("main")).toContainText("Who gets access back");
   await expect(page.getByRole("main")).toContainText(me.username);
   await shoot(page, "22-closed-application");

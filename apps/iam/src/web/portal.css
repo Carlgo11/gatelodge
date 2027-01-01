@@ -346,7 +346,7 @@ form button:hover:not(:disabled) {
   text-decoration: none;
 }
 .danger {
-  color: var(--bad);
+  color: var(--danger);
 }
 .whole::after {
   position: absolute;
@@ -493,7 +493,7 @@ ul + .note {
   border-radius: 0.75rem;
 }
 .blocked {
-  color: var(--bad);
+  color: var(--danger);
   font-weight: 550;
 }
 
@@ -572,7 +572,7 @@ ul + .note {
   [data-state="failed"]
 ) {
   background: var(--bad-on);
-  color: var(--bad);
+  color: var(--danger);
 }
 
 table {
@@ -780,7 +780,7 @@ dialog form button {
 #status,
 .error {
   margin-top: 1rem;
-  color: var(--bad);
+  color: var(--danger);
   font-weight: 600;
 }
 .changed {
@@ -882,7 +882,7 @@ dialog form button {
   margin-bottom: 1.3rem;
   padding: 0.75rem 1rem;
   background: var(--bad-on);
-  color: var(--bad);
+  color: var(--danger);
   border-radius: 0.75rem;
   font-weight: 550;
 }
@@ -893,7 +893,7 @@ dialog form button {
   border-radius: 0.9rem;
 }
 .never {
-  color: var(--bad);
+  color: var(--danger);
 }
 
 /* What policies ask for. Words tell the groups apart, so that lines and colors do not have to. */
@@ -1251,4 +1251,191 @@ pre {
   .tile {
     border: 1px solid;
   }
+}
+
+/* Ordinary links with addresses of their own. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin: -0.4rem 0 1.6rem;
+  border-bottom: 1px solid var(--line);
+}
+.tabs a {
+  display: flex;
+  align-items: center;
+  height: 2.75rem;
+  margin-bottom: -1px;
+  color: var(--quiet);
+  border-bottom: 2px solid transparent;
+  font-weight: 550;
+  text-decoration: none;
+}
+.tabs a:hover {
+  color: var(--ink);
+}
+.tabs a[aria-current] {
+  color: var(--ink);
+  border-color: var(--link);
+}
+.headline {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.headline .tile {
+  width: 3rem;
+  height: 3rem;
+}
+.actions,
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+}
+.pages {
+  gap: 1.2rem;
+  margin-top: 1rem;
+  color: var(--quiet);
+}
+.calm-note {
+  margin: 0 0 1.4rem;
+  padding: 1rem 1.2rem;
+  background: var(--soft);
+  border-radius: 0.9rem;
+}
+.calm-note > * + * {
+  margin-top: 0.5rem;
+}
+.calm-note p {
+  color: var(--ink);
+}
+.calm-note ul {
+  padding-left: 1.2rem;
+  list-style: disc;
+}
+.empty {
+  margin-bottom: 1.4rem;
+  padding: 2.6rem 1.4rem 2.8rem;
+  text-align: center;
+}
+.empty p {
+  max-width: 32rem;
+  margin: 0.5rem auto 0;
+}
+.empty .square {
+  margin: 0 auto 0.9rem;
+}
+.commands {
+  margin: 0;
+  padding: 0;
+  list-style: decimal inside;
+}
+.commands li {
+  padding: 0.9rem 1.4rem;
+}
+.commands li + li {
+  border-top: 1px solid var(--line);
+}
+.commands pre {
+  margin: 0.5rem 0 0;
+  padding: 0.7rem 0.9rem;
+  overflow: auto;
+  background: var(--soft);
+  border-radius: 0.7rem;
+}
+.file {
+  margin: 0;
+  padding: 1rem 1.4rem;
+  overflow: auto;
+  line-height: 1.6;
+  background: var(--soft);
+}
+.hint,
+.problem {
+  margin: -0.6rem 0 1rem;
+}
+.hint {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+.problem {
+  color: var(--danger);
+}
+[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.advanced {
+  margin-bottom: 1.2rem;
+}
+.advanced summary {
+  min-height: 2.2rem;
+  cursor: pointer;
+  font-weight: 550;
+}
+/* Two lines of underlined links look broken, so on a phone they are buttons. */
+@media (max-width: 47rem) {
+  .tabs {
+    gap: 0.4rem;
+    border: 0;
+  }
+  .tabs a {
+    height: 2.75rem;
+    margin: 0;
+    padding: 0 0.8rem;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+  }
+  .tabs a[aria-current] {
+    background: var(--calm-on);
+    border-color: var(--field);
+  }
+  .commands pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.split {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 1.4rem;
+}
+.split > h2 {
+  padding: 1.25rem 1.4rem 0.75rem;
+}
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps .row {
+  align-items: flex-start;
+}
+.steps p {
+  margin-top: 0.3rem;
+}
+.steps .button {
+  margin-top: 0.8rem;
+}
+.step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  color: var(--quiet);
+  border: 1.5px solid var(--field);
+  border-radius: 50%;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.step[data-done] {
+  background: var(--good-on);
+  color: var(--good);
+  border-color: transparent;
 }

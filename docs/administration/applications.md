@@ -39,7 +39,13 @@ applications:
 
 The session limits are those of the application's session at IAM. An application that never asks IAM [has limits of its own](../integrations/requirements.md#limits-of-clients-that-only-speak-oidc).
 
-An action belongs to a kind of resource, so applications that share a kind list the same actions. Each kind needs a [policy](../AUTHORIZATION.md#policies). The page of the application in the portal says what the policies need for each action. A resource may have a fixed `id` (a UUID).
+An action belongs to a kind of resource, so applications that share a kind list the same actions. Each kind needs a [policy](../AUTHORIZATION.md#policies). The page *Policy requirements* of the application in the portal says what the policies need for each action. A resource may have a fixed `id` (a UUID).
+
+## Write the file in the portal
+
+*Applications*, then *Connect an application*, asks for a name, client ID, callback and address, and writes such a file to download. It checks the answers as `ssoctl config validate` does, against the applications that are there. Then it lists the commands that are left.
+
+Nothing is changed or stored, and it shows no secret. The answers stand in the address of the page, so they can end up in the log of your proxy. For `resources`, `actions`, several callbacks or passwords, edit the file afterwards.
 
 ## Register a change
 

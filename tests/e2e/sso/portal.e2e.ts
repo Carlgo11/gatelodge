@@ -25,6 +25,7 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   const me = await ownerIn(page);
   await shoot(page, "1-people");
   const email = `kim-${crypto.randomUUID().slice(0, 8)}@example.test`;
+  await page.goto(`${ADMIN}/people`);
   await page.getByRole("link", { name: "Invite someone" }).click();
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Name", { exact: true }).fill("Kim Nyberg");
@@ -98,7 +99,7 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.locator("summary", { hasText: "Demo" }).click();
   await expect(page.locator(".paths")).not.toContainText("Given directly");
   // A group without anyone, from the application's page.
-  await page.goto(`${ADMIN}/applications/demo`);
+  await page.goto(`${ADMIN}/applications/demo/access`);
   await page.getByRole("button", { name: "Give a group access" }).click();
   await page.locator("#grant-group").selectOption("New group");
   await page.getByLabel("Group name").fill(reviewers);
@@ -255,8 +256,9 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.goto(`${ADMIN}/applications`);
   await shoot(page, "13-applications");
   await page.getByRole("link", { name: "Demo", exact: true }).click();
-  await expect(page.locator("#groups ~ ul")).toContainText(readers);
   await shoot(page, "14-application");
+  await page.getByRole("link", { name: "Access", exact: true }).click();
+  await expect(page.locator("#groups ~ ul")).toContainText(readers);
 
   // Access can be given from here as well, and the change ends where it began.
   await page.getByRole("button", { name: "Give a group access" }).click();
@@ -267,7 +269,7 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.getByRole("dialog").getByLabel("No end date").check();
   await page.locator("#grant-reason").fill("Browser test");
   await confirm(page, "Review", [readers, "Demo, Staging: deploy"]);
-  await expect(page).toHaveURL(`${ADMIN}/applications/demo`);
+  await expect(page).toHaveURL(`${ADMIN}/applications/demo/access`);
   await expect(page.locator("#groups ~ ul")).toContainText("Staging: deploy");
   const giveMe = async () => {
     await page.getByRole("button", { name: "Give someone access" }).click();
@@ -286,11 +288,11 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   const review = page.getByRole("button", { name: "Review", exact: true });
   await review.click();
   await page.getByRole("link", { name: "Cancel" }).click();
-  await expect(page).toHaveURL(`${ADMIN}/applications/demo`);
+  await expect(page).toHaveURL(`${ADMIN}/applications/demo/access`);
   await expect(page.locator("#done")).toBeHidden();
   await giveMe();
   await confirm(page, "Review", ["Gains", "Demo, Staging: deploy"]);
-  await expect(page).toHaveURL(`${ADMIN}/applications/demo`);
+  await expect(page).toHaveURL(`${ADMIN}/applications/demo/access`);
 
   // With that, an application can ask for a passkey for one exact deployment.
   await page.goto(`${DEMO}/auth/login`);
@@ -313,7 +315,7 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.getByRole("button", { name: "Deploy now" }).click();
   await expect(page.getByText("Runs version 7.1")).toBeVisible();
   // PV11: what they ask for stands where access is given.
-  await page.goto(`${ADMIN}/applications/demo`);
+  await page.goto(`${ADMIN}/applications/demo/requirements`);
   await expect(page.locator("#requirements ~ ul")).toContainText("Only the grant");
   await expect(page.locator("#requirements ~ ul")).toContainText("Also needs A passkey check");
   await page.getByRole("link", { name: "See these policies" }).click();
@@ -339,7 +341,30 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   expect(await page.locator("#source").evaluate((code) => code.textContent)).toBe(file);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(file);
   await shoot(page, "20-source");
+  // The wizard ends in a file, and nothing else.
+  await page.goto(`${ADMIN}/applications`);
+  await page.getByRole("link", { name: "Connect an application" }).click();
+  await page.getByLabel("Name people see").fill("Wiki");
+  await page.getByLabel("Client ID").fill("Wiki");
+  const callback = page.getByLabel("Where the application takes people back");
+  await callback.fill("https://wiki.example.test/cb");
+  await page.getByRole("button", { name: "Write the file" }).click();
+  await expect(page.getByLabel("Client ID")).toHaveAttribute("aria-invalid", "true");
+  await expect(callback).toHaveValue("https://wiki.example.test/cb");
+  await page.getByLabel("Client ID").fill("wiki");
+  await shoot(page, "21-connect");
+  await page.getByRole("button", { name: "Write the file" }).click();
+  await expect(page.locator(".file")).toContainText("serviceIdentity: wiki");
+  await shoot(page, "22-connect-file");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download" }).click();
+  expect((await downloading).suggestedFilename()).toBe("wiki.yaml");
+  for (const view of ["configuration", "activity"]) {
+    await page.goto(`${ADMIN}/applications/demo/${view}`);
+    await shoot(page, `23-${view}`);
+  }
   await page.goto(ADMIN);
+  await shoot(page, "24-overview");
   await openMenu(page);
   await page.getByRole("link", { name: "My apps" }).click();
   await expect(page).toHaveURL(`${ID}/`);
@@ -351,13 +376,13 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await shoot(page, "18-profile");
   await openMenu(page);
   await page.getByRole("link", { name: "Administration" }).first().click();
-  await expect(page).toHaveURL(`${ADMIN}/people`);
+  await expect(page).toHaveURL(`${ADMIN}/overview`);
   await openMenu(page);
   await page.getByRole("button", { name: "Close administration" }).click();
   await expect(page).toHaveURL(`${ADMIN}/signed-out`);
   // It opens again without a prompt, because the login session lives.
   await page.goto(ADMIN);
-  await expect(page).toHaveURL(`${ADMIN}/people`);
+  await expect(page).toHaveURL(`${ADMIN}/overview`);
 
   await page.goto(kimPage);
   await page.getByRole("button", { name: "Erase name and address" }).click();
@@ -400,7 +425,7 @@ test("W1-1 W1-2 W1-3 the menu and the sections work with keys, on a phone, and u
   await expect(closes).toBeHidden();
   await expect(menu).toBeFocused();
   await menu.click();
-  await page.getByRole("heading", { name: "People" }).click();
+  await page.getByRole("heading", { level: 1 }).click();
   await expect(closes).toBeHidden();
   // Leaving the menu with the keyboard closes it, or it would cover what has the focus now.
   await menu.click();
@@ -430,7 +455,7 @@ test("W1-1 W1-2 W1-3 the menu and the sections work with keys, on a phone, and u
   await page.goto(ADMIN);
 
   const sections = page.getByRole("navigation", { name: "Administration" });
-  await expect(sections.getByRole("link", { name: "People" })).toHaveAttribute(
+  await expect(sections.getByRole("link", { name: "Overview" })).toHaveAttribute(
     "aria-current",
     "page",
   );

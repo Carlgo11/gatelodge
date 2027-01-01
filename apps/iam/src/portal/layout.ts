@@ -15,8 +15,9 @@ export interface Signed extends Shell {
   /** Only in the portal, for whoever may read them. */
   policies?: PolicyReport | NoPolicies;
 }
-type Section = "people" | "groups" | "applications" | "audit" | "system";
+type Section = "overview" | "people" | "groups" | "applications" | "audit" | "system";
 const SECTIONS: Record<Section, { name: string; picture: keyof typeof PATHS }> = {
+  overview: { name: "Overview", picture: "screen" },
   people: { name: "People", picture: "person" },
   groups: { name: "Groups", picture: "group" },
   applications: { name: "Applications", picture: "apps" },
@@ -61,6 +62,8 @@ export const tile = (name: string) => {
 
 interface Head {
   title: string;
+  /** Beside the title. */
+  picture?: Content;
   /** Where the page belongs in Administration, and whether it is only below that section. */
   section?: Section;
   inside?: boolean;
@@ -98,7 +101,16 @@ const sections = (current: Section | undefined, inside: boolean) =>
 
 export const portalPage = (
   shell: Signed,
-  { title, section, inside = false, about = "", actions = "", on = "portal", asking }: Head,
+  {
+    title,
+    picture,
+    section,
+    inside = false,
+    about = "",
+    actions = "",
+    on = "portal",
+    asking,
+  }: Head,
   body: Content,
 ) => {
   const { person } = shell;
@@ -109,7 +121,7 @@ export const portalPage = (
     <p id="done" role="status" hidden></p>
     ${shell.policies && "problem" in shell.policies ? html`<p class="warning">The policy files are wrong, so nobody can open an application. <a href="/policies">See why</a></p>` : ""}
     <div class="title">
-      <div><h1>${title}</h1>${about ? html`<p>${about}</p>` : ""}</div>
+      <div class="headline">${picture ?? ""}<div><h1>${title}</h1>${about ? html`<p>${about}</p>` : ""}</div></div>
       ${actions}
     </div>
     ${body} ${outcome}
@@ -121,7 +133,8 @@ export const portalPage = (
     html`<header ${administers ? html`class="admin"` : ""}>
         <div class="top">
           <a class="brand" href="/">${mark(shell.brand)}</a>
-          ${administers ? html`<span class="place-name">Administration</span>${shell.organization ? html`<span class="organization">${shell.organization}</span>` : ""}` : ""}
+          ${administers ? html`<span class="place-name">Administration</span>` : ""}
+          ${(administers || asking) && shell.organization ? html`<span class="organization">${shell.organization}</span>` : ""}
           ${asking ? html`<div class="asked">${face(person.name)}<span>${person.name}</span></div>` : accountMenu(shell, on)}
         </div>
       </header>

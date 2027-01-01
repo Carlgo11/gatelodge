@@ -36,7 +36,7 @@ test("PV7 with wrong policies people sign in, and no application opens in any wa
     expect(await read(page, app)).toBe(200);
   }
   await page.goto(ADMIN);
-  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Administration" })).toBeVisible();
   // Confirmed with a passkey, and not carried out yet.
   const askToDeploy = async (version: string) => {
     await page.goto(DEMO);

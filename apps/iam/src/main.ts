@@ -18,7 +18,7 @@ import { askAtStart } from "./policy-questions.ts";
 import { NO_POLICIES, startPolicies } from "./policy-start.ts";
 import { createPortal } from "./portal/app.ts";
 import { portalSignIn, privately } from "./portal/signin.ts";
-import { openWithMethods } from "./registry.ts";
+import { openWithMethods, readEntries } from "./registry.ts";
 import { systemRuntime } from "./runtime.ts";
 import { checkSources, type SignalSource } from "./signals.ts";
 import { createApp } from "./web/app.ts";
@@ -97,7 +97,16 @@ if (config.portal) {
   const send = privately(config.issuer, issuerOrigin, (url, init) =>
     fetch(url, { ...init, tls, redirect: "error", signal: AbortSignal.timeout(5000) }),
   );
+  const { applications } = config.policyService;
+  // Only to compare. One that is wrong keeps nobody out.
+  const catalog = applications
+    ? await Bun.file(applications)
+        .json()
+        .then((input) => readEntries(configuredApplications(config), input, enabledMethods(config)))
+        .catch(() => null)
+    : null;
   portal = createPortal({
+    catalog,
     config,
     context,
     brand,

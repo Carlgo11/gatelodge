@@ -2,8 +2,6 @@ import { html } from "hono/html";
 import type { ChangeType, PreparedChange } from "../changes.ts";
 import { PORTAL_CLIENT } from "../config.ts";
 import {
-  type ApplicationDetail,
-  type ApplicationRow,
   AUDIT_VIEWS,
   type AuditQuery,
   type AuditRow,
@@ -13,6 +11,7 @@ import {
   type GroupDetail,
   type GroupRow,
   LISTED,
+  PAGE,
   PERSON_STATES,
   type Period,
   type PersonDetail,
@@ -103,9 +102,9 @@ const given = (what: string, reason: string | null) =>
   reason ? `${what}. Given for: ${reason}` : what;
 const badge = (state: PersonState) =>
   html`<span class="badge" data-state="${state}">${STATES[state]}</span>`;
-const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** What someone holds in one application, in a line. */
-const held = (rights: { resource: string; action: string }[]) =>
+export const held = (rights: { resource: string; action: string }[]) =>
   [
     ...(rights.some((item) => !item.resource) ? ["Open"] : []),
     ...rights
@@ -124,7 +123,7 @@ export const tools = (
     <input id="q" name="q" type="search" value="${search}" placeholder="${placeholder}" maxlength="200" /></div>
   ${filter}
 </form>`;
-const filter = (name: string, label: string, chosen: string, options: [string, string][]) =>
+export const filter = (name: string, label: string, chosen: string, options: [string, string][]) =>
   html`<label class="hidden" for="${name}">${label}</label>
   <select id="${name}" name="${name}" data-sends>
     ${options.map(([value, text]) => html`<option value="${value}" ${value === chosen ? "selected" : ""}>${text}</option>`)}
@@ -149,10 +148,23 @@ const change = (type: ChangeType, fixed: Record<string, string>, fields: Content
     <button>Review</button>
   </form>`;
 
+/** Below a list that comes in pages. */
+export const pages = (path: string, query: Record<string, string>, page: number, total: number) => {
+  const last = Math.ceil(total / PAGE);
+  if (last <= 1) return "";
+  const to = (number: number, text: string) =>
+    html`<a href="${path}?${new URLSearchParams({ ...query, page: `${number}` })}">${text}</a>`;
+  return html`<nav class="pages" aria-label="Pages">
+    ${page > 1 ? to(page - 1, "Previous") : ""}
+    <span>${(page - 1) * PAGE + 1} to ${Math.min(page * PAGE, total)} of ${total}</span>
+    ${page < last ? to(page + 1, "Next") : ""}
+  </nav>`;
+};
+
 export const peoplePage = (
   shell: Signed,
   { people, total }: { people: PersonRow[]; total: number },
-  { search, state }: { search: string; state: PersonState | undefined },
+  { search, state, page = 1 }: { search: string; state: PersonState | undefined; page?: number },
 ) =>
   portalPage(
     shell,
@@ -184,7 +196,7 @@ export const peoplePage = (
         </table>
         ${people.length === 0 ? none(search || state ? "Nobody matches that. Try something else." : "Nobody here.") : ""}
       </section>
-      ${total > people.length ? html`<p>Showing ${LISTED} of ${total}. Search to find the others.</p>` : ""}`,
+      ${pages("/people", { q: search, state: state ?? "" }, page, total)}`,
   );
 
 export const invitePage = (shell: Signed, { sponsors, groups }: Choices) =>
@@ -230,7 +242,10 @@ const BLOCKS: Record<string, string> = {
   device_evidence_missing: "The application requires device checks, which don't exist yet.",
   not_admitted: "No group lets them open the application, so its other access has no effect.",
 };
-const KEY_KINDS: Record<string, string> = { passkey: "Passkey", password: "Password and code" };
+export const KEY_KINDS: Record<string, string> = {
+  passkey: "Passkey",
+  password: "Password and code",
+};
 
 /** What can be done with an account, in the state it is in. */
 function accountChanges({ state, owner, email, invitationUntil }: PersonDetail) {
@@ -310,13 +325,13 @@ const endingDirect = (path: PersonDetail["access"][number]["paths"][number], app
     look: "link danger",
     fill: { groupId: path.groupId },
   });
-const needed = (
+export const needed = (
   shell: Signed,
   { clientId, kind, key, action }: Pick<Giveable, "clientId" | "kind" | "key" | "action">,
   how?: Parameters<typeof alsoNeeds>[2],
 ) => alsoNeeds(shell, { application: clientId, kind, key, action }, how);
 /** Opening an application, which is a resource of its own. */
-const opened = (clientId: string) => ({
+export const opened = (clientId: string) => ({
   clientId,
   kind: "application",
   key: "self",
@@ -354,7 +369,7 @@ const chooseRights = (
   })}
 </fieldset>`;
 /** Gives someone access by themselves, or puts them in a group that gives it. */
-const joining = (
+export const joining = (
   shell: Signed,
   title: string,
   fixed: Record<string, string>,
@@ -382,7 +397,7 @@ const personOptions = (people: Sponsor[], chosen?: string) =>
       ({ id, name, email }) =>
         html`<option value="${id}" ${id === chosen ? "selected" : ""}>${optionText({ name, detail: email })}</option>`,
     );
-const choosePerson = (
+export const choosePerson = (
   people: Sponsor[],
   optional = false,
 ) => html`<label for="principalId">Person${optional ? " (optional)" : ""}</label>
@@ -429,7 +444,7 @@ export const optionText = (
   return about ? `${name} (${about})` : name;
 };
 /** Gives a group something. Where the group is chosen, it can be one that this creates. */
-const granting = (
+export const granting = (
   shell: Signed,
   fixed: Record<string, string>,
   rights: Giveable[],
@@ -614,6 +629,7 @@ export const groupsPage = (
   { groups, total }: { groups: GroupRow[]; total: number },
   { people, rights }: Choices,
   search: string,
+  page = 1,
 ) =>
   portalPage(
     shell,
@@ -634,9 +650,9 @@ export const groupsPage = (
             ),
           )}
         </ul>
-        ${groups.length === 0 ? none(search ? "No group matches that." : "No groups yet.") : ""}
+        ${groups.length === 0 ? none(search ? "No group matches that." : "No groups yet. A group gives everyone in it the same access.") : ""}
       </section>
-      ${total > groups.length ? html`<p>Showing ${groups.length} of ${total}. Search to find the others.</p>` : ""}
+      ${pages("/groups", { q: search }, page, total)}
       ${dialog(
         "group.create",
         "New group",
@@ -763,109 +779,7 @@ export const groupPage = (shell: Signed, group: GroupDetail) => {
   );
 };
 
-export const applicationsPage = (shell: Signed, applications: ApplicationRow[]) =>
-  portalPage(
-    shell,
-    {
-      title: "Applications",
-      section: "applications",
-      actions: html`<a class="button quiet" href="/policies">${icon("code")}Policies</a>`,
-    },
-    html`<section class="card" aria-label="Applications">
-      <ul>
-        ${applications.map((app) =>
-          row(
-            tile(app.name),
-            link(`/applications/${app.clientId}`, app.name),
-            `${app.enabled ? "" : "Nobody now, "}${counted(app.enabled ? app.people : app.kept, "person", "people")}${app.enabled ? "" : " once it is on"} · ${counted(app.groups, "group", "groups")}`,
-            html`${app.enabled ? "" : html`<span class="badge" data-state="suspended">Turned off</span>`}${icon("next")}`,
-          ),
-        )}
-      </ul>
-    </section>`,
-  );
-
-/** One line for each thing that can be given. */
-const requirements = (shell: Signed, { clientId, rights }: ApplicationDetail) => {
-  const isPortal = clientId === PORTAL_CLIENT;
-  const all = isPortal ? [{ ...opened(clientId), resource: "" }] : rights;
-  const only = html`<small>${isPortal ? "Only being an owner" : "Only the grant"}</small>`;
-  return card(
-    "requirements",
-    "Policy requirements",
-    html`<ul>${all.map((item) => html`<li class="row"><div class="grow"><strong>${held([item])}</strong>${needed(shell, item, { whole: true }) || only}</div></li>`)}</ul>
-      <p class="note"><a href="${policiesAt({ application: clientId })}">See these policies</a></p>`,
-  );
-};
-const minutes = (n: number) =>
-  n % 60 === 0 ? counted(n / 60, "hour", "hours") : counted(n, "minute", "minutes");
-export const applicationPage = (shell: Signed, app: ApplicationDetail) => {
-  const facts: [string, string][] = [
-    ["Client ID", app.clientId],
-    ["Signs in with", app.methods.map((method) => KEY_KINDS[method] ?? method).join(", ")],
-    ["Idle limit", minutes(app.idleMinutes)],
-    ["Longest session", minutes(app.absoluteMinutes)],
-  ];
-  if (app.verifiedMinutes !== null)
-    facts.push(["Accepts a sign-in no older than", minutes(app.verifiedMinutes)]);
-  if (app.needsDevice) facts.push(["Device checks", "Required"]);
-  const open = app.rights.length > 0;
-  const holders = app.enabled ? app.people : app.kept;
-  return portalPage(
-    shell,
-    {
-      title: app.name,
-      section: "applications",
-      inside: true,
-      about: app.enabled ? "" : "Turned off. Nobody can use it. The access given in it is kept.",
-      actions: html`<a class="button quiet" href="/audit?${new URLSearchParams({ view: "all", q: app.name })}">${icon("log")}Activity</a>`,
-    },
-    html`<div class="columns">
-      <div>
-        ${card(
-          "groups",
-          "Groups",
-          html`<ul>${app.groups.map((group) => row(square("group"), link(`/groups/${group.id}`, group.label), held(group.rights), icon("next")))}
-              ${open ? opening("grant.add", "Give a group access") : ""}</ul>
-            ${app.clientId === "admin" ? none("Only owners can open this.") : ""}
-            ${app.groupTotal > app.groups.length ? html`<p class="note">Showing ${app.groups.length} of ${app.groupTotal}.</p>` : ""}`,
-        )}
-        ${card(
-          "holders",
-          app.enabled ? "People" : "Who gets access back",
-          html`${app.enabled || holders.length === 0 ? "" : html`<p class="note">Not now, but once it is on, unless their access is changed before.</p>`}
-            <ul>${holders.map((person) => row(face(person.name), link(`/people/${person.id}`, person.name), held(person.rights), icon("next")))}
-              ${open ? opening("membership.add", "Give someone access") : ""}</ul>
-            ${holders.length === 0 && !open ? none("Nobody.") : ""}
-            ${app.total > holders.length ? html`<p class="note">Showing ${holders.length} of ${app.total}.</p>` : ""}`,
-        )}
-      </div>
-      <div>
-        ${reportOf(shell) ? requirements(shell, app) : ""}
-        ${card(
-          "configuration",
-          "Configuration",
-          html`<dl class="facts pad">${facts.map(([name, value]) => fact(name, value))}</dl>`,
-        )}
-      </div>
-    </div>
-    ${open ? granting(shell, {}, app.rights, app.everyGroup) : ""}
-    ${
-      open
-        ? joining(shell, "Give someone access", {}, choosePerson(app.everyone), {
-            rights: app.rights,
-            groups: app.groups.map((group) => ({
-              ...group,
-              gives: [held(group.rights)],
-              rights: group.all,
-            })),
-          })
-        : ""
-    }`,
-  );
-};
-
-const VIEWS: Record<(typeof AUDIT_VIEWS)[number], string> = {
+export const VIEWS: Record<(typeof AUDIT_VIEWS)[number], string> = {
   changes: "Changes and sign-ins",
   refusals: "Refusals",
   decisions: "Access decisions",
@@ -909,7 +823,7 @@ function policyFor(shell: Signed, { resource, target, details }: AuditRow): [str
       : html`<small>Decided under ${shortVersion(String(expectedPolicy))}. The expected version has changed since.</small>`;
   return [["Policy for", html`${link}${since}`]];
 }
-const eventRow = (shell: Signed, event: AuditRow) => {
+export const eventRow = (shell: Signed, event: AuditRow) => {
   const facts: [string, Content | string][] = [
     ["Who", event.actor],
     ["On", event.target || "Nothing with a name"],

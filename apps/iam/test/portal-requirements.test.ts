@@ -7,14 +7,8 @@ import type {
   PersonRow,
 } from "../src/directory.ts";
 import type { PolicyReport } from "../src/policies.ts";
-import {
-  applicationPage,
-  applicationsPage,
-  groupPage,
-  groupsPage,
-  peoplePage,
-  personPage,
-} from "../src/portal/pages.ts";
+import { accessPage, applicationsPage, requirementsPage } from "../src/portal/applications.ts";
+import { groupPage, groupsPage, peoplePage, personPage } from "../src/portal/pages.ts";
 import {
   at,
   COUNTRY,
@@ -74,6 +68,7 @@ const demo: ApplicationDetail = {
   idleMinutes: 60,
   verifiedMinutes: null,
   needsDevice: false,
+  nonce: "required",
   groups: [],
   people: [],
   kept: [],
@@ -84,9 +79,9 @@ const demo: ApplicationDetail = {
   everyone: [],
 };
 const admin = { ...demo, name: "Administration", clientId: "admin", rights: [] };
-const card = async (of: Parameters<typeof applicationPage>[0], app = demo) =>
+const card = async (of: Parameters<typeof requirementsPage>[0], app = demo) =>
   /<section class="card" aria-labelledby="requirements">.*?<\/section>/s.exec(
-    String(await applicationPage(of, app)),
+    String(await requirementsPage(of, app)),
   )?.[0] ?? "";
 
 test("PV11 an application's page says what the policies ask for, for each thing to give", async () => {
@@ -106,12 +101,12 @@ test("PV11 an application's page says what the policies ask for, for each thing 
 test("U2-6 an application that is off names who gets access back, not who has it", async () => {
   const kept = [{ id: "k", name: "Kim", rights: [{ resource: "", action: "open" }] }];
   const off = { ...demo, enabled: false, kept, total: 1 };
-  const text = textOf(mainOf(await applicationPage(signed(), off)));
+  const text = textOf(mainOf(await accessPage(signed(), off)));
   expect(text).toContain("Turned off. Nobody can use it. The access given in it is kept.");
   expect(text).toContain("Who gets access back");
   expect(text).toContain("Not now, but once it is on");
   expect(text).toContain("Kim");
-  expect(textOf(mainOf(await applicationPage(signed(), demo)))).not.toContain("back");
+  expect(textOf(mainOf(await accessPage(signed(), demo)))).not.toContain("back");
   const row = { name: "Demo", clientId: "demo", groups: 2 };
   const listed = async (more: { enabled: boolean; people: number; kept: number }) =>
     textOf(mainOf(await applicationsPage(signed(), [{ ...row, ...more }])));
@@ -203,7 +198,7 @@ const group: GroupDetail = {
 test("PV11 every form with rights to tick says it beside the box, not in its name", async () => {
   const forms = {
     person: await personPage(signed(), kim, choices),
-    application: await applicationPage(signed(), demo),
+    application: await accessPage(signed(), demo),
     group: await groupPage(signed(), group),
     groups: await groupsPage(signed(), { groups: [], total: 0 }, choices, ""),
   };
@@ -259,7 +254,7 @@ test("PV11 a group to pick has a hint only if one of its rights needs more", asy
     ...demo,
     groups: [{ id: "b", label: "Makers", rights: [read], all: [read, open] }],
   };
-  expect(String(await applicationPage(signed(), app))).toContain(
+  expect(String(await accessPage(signed(), app))).toContain(
     "Makers (Staging: read; policies limit some of it)",
   );
 });
@@ -282,7 +277,7 @@ test("PV11 many or long conditions are cut short with the way to all of them", a
     const pages = [
       await groupsPage(of, { groups: [], total: 0 }, { ...choices, rights: many }, ""),
       await personPage(of, kim, { ...choices, rights: many }),
-      await applicationPage(of, { ...demo, rights: many }),
+      await accessPage(of, { ...demo, rights: many }),
     ];
     for (const page of pages) {
       expect(textOf(String(page))).toContain(says);
@@ -329,7 +324,8 @@ test("PV11 with wrong policy files every page warns, and none says what is neede
     people: await peoplePage(WRONG, people, { search: "", state: undefined }),
     person: await personPage(WRONG, kim, choices),
     applications: await applicationsPage(WRONG, []),
-    application: await applicationPage(WRONG, demo),
+    application: await accessPage(WRONG, demo),
+    requirements: await requirementsPage(WRONG, demo),
     group: await groupPage(WRONG, group),
   };
   for (const [name, page] of Object.entries(pages)) {
@@ -337,8 +333,9 @@ test("PV11 with wrong policy files every page warns, and none says what is neede
     expect(markup, name).toContain(
       '<p class="warning">The policy files are wrong, so nobody can open an application. <a href="/policies">See why</a></p>',
     );
-    expect(markup, name).not.toMatch(/Also needs|Only the grant|Policy requirements|refused by/);
+    expect(markup, name).not.toMatch(/Also needs|Only the grant|refused by/);
   }
+  expect(textOf(mainOf(pages.requirements))).toContain("Not known, because the policy files");
   expect(
     String(await peoplePage(signed(), people, { search: "", state: undefined })),
   ).not.toContain("warning");

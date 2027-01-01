@@ -45,7 +45,7 @@ export async function ownerIn(page: Page) {
   await page.goto(ADMIN);
   await expect(page.getByText("To continue to Administration")).toBeVisible();
   await passkey(page).click();
-  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Administration" })).toBeVisible();
   return me;
 }
 /** The page has to fit a phone, too. Pictures are only kept on request. */

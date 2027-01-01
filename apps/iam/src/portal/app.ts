@@ -12,15 +12,22 @@ import { applyChange, onRecord, prepareChange, showChange } from "../changes.ts"
 import { type Config, resolveSite } from "../config.ts";
 import {
   AUDIT_VIEWS,
+  type Catalog,
+  countRefused,
   findChoices,
+  isRegistered,
   listApplications,
   listChoices,
+  listDifferences,
   listGroups,
   listPeople,
   PERSON_STATES,
   showApplication,
   showAudit,
+  showDifferences,
   showGroup,
+  showNeeded,
+  showOverview,
   showOwner,
   showPerson,
 } from "../directory.ts";
@@ -40,10 +47,18 @@ import {
   source,
   tokenFor,
 } from "../web/shared.ts";
-import { limiting } from "./needs.ts";
 import {
+  accessPage,
+  activityPage,
   applicationPage,
   applicationsPage,
+  configurationPage,
+  requirementsPage,
+} from "./applications.ts";
+import { answersOf, connectPage, fileFor, filePage, problemsWith } from "./connect.ts";
+import { limiting } from "./needs.ts";
+import { overviewPage } from "./overview.ts";
+import {
   auditPage,
   changePage,
   closedPage,
@@ -67,13 +82,20 @@ export interface PortalOptions {
   brand: Brands;
   /** The policies this service expects, for whoever may read them. */
   policies: () => PolicyReport | NoPolicies;
+  /** What the files say about the applications. Null if they could not be read. */
+  catalog?: Catalog | null;
   /** The bundled browser script. */
   script: string;
   log?: Log;
 }
-const COOKIES = { session: "__Host-sso-portal", transaction: "__Host-sso-portal-login" } as const;
+const COOKIES = {
+  steps: "__Host-sso-steps",
+  session: "__Host-sso-portal",
+  transaction: "__Host-sso-portal-login",
+} as const;
 const bodies = {
   empty: z.strictObject({}),
+  steps: z.strictObject({ hidden: z.boolean() }),
   // Each kind of change checks its own values.
   change: z.strictObject({
     type: z.string().max(64),
@@ -96,6 +118,11 @@ function dayOf(typed: string | undefined): Date | undefined {
   return day;
 }
 
+/** The number of a page of a list. Nonsense means the first one. */
+const pageOf = (c: C) => {
+  const typed = c.req.query("page") ?? "";
+  return /^[1-9]\d{0,5}$/.test(typed) ? Number(typed) : 1;
+};
 const searchOf = (c: C) => (c.req.query("q") ?? "").slice(0, 200);
 
 /**
@@ -109,6 +136,7 @@ export function createPortal({
   signIn,
   brand: { administration: brand, organization },
   policies,
+  catalog = null,
   script,
   log = () => {},
 }: PortalOptions) {
@@ -235,12 +263,31 @@ export function createPortal({
     else if (pressed || c.req.method === "POST") await record();
     return next();
   });
-  app.get("/", (c) => c.redirect("/people"));
+  app.get("/", (c) => c.redirect("/overview"));
+  app.get("/overview", async (c) => {
+    const signed = await shell(c);
+    const facts = await showOverview(context, reference(c));
+    const differences = catalog && (await listDifferences(context, reference(c), catalog));
+    const named = config.clients.map(({ clientId }) => clientId);
+    const hidden = getCookie(c, COOKIES.steps) === "hidden";
+    return c.html(overviewPage(signed, { facts, differences, named, hidden }));
+  });
+  // Only how this browser shows the page. It says nothing about the person.
+  app.post("/api/v1/steps", async (c) => {
+    const { hidden } = await body(c, bodies.steps);
+    if (hidden)
+      setCookie(c, COOKIES.steps, "hidden", { ...cookieOptions, maxAge: 365 * 24 * 60 * 60 });
+    else deleteCookie(c, COOKIES.steps, cookieOptions);
+    return c.json({});
+  });
   app.get("/people", async (c) => {
     const search = searchOf(c);
     const state = PERSON_STATES.find((known) => known === c.req.query("state"));
-    const found = await listPeople(context, reference(c), { search, state });
-    return c.html(peoplePage(await shell(c), found, { search, state }));
+    const page = pageOf(c);
+    const found = await listPeople(context, reference(c), { search, state, page });
+    // Past the end, for example after many were removed.
+    if (found.total === 0 && page > 1) return c.redirect("/people");
+    return c.html(peoplePage(await shell(c), found, { search, state, page }));
   });
   app.get("/invite", async (c) =>
     c.html(invitePage(await shell(c), await listChoices(context, reference(c)))),
@@ -256,9 +303,11 @@ export function createPortal({
   );
   app.get("/groups", async (c) => {
     const search = searchOf(c);
-    const groups = await listGroups(context, reference(c), search);
+    const page = pageOf(c);
+    const groups = await listGroups(context, reference(c), { search, page });
+    if (groups.total === 0 && page > 1) return c.redirect("/groups");
     return c.html(
-      groupsPage(await shell(c), groups, await listChoices(context, reference(c)), search),
+      groupsPage(await shell(c), groups, await listChoices(context, reference(c)), search, page),
     );
   });
   app.get("/groups/:id", async (c) =>
@@ -267,10 +316,53 @@ export function createPortal({
   app.get("/applications", async (c) =>
     c.html(applicationsPage(await shell(c), await listApplications(context, reference(c)))),
   );
-  app.get("/applications/:id", async (c) => {
-    const application = await showApplication(context, reference(c), c.req.param("id"));
-    return c.html(applicationPage(await shell(c), application));
+  app.get("/applications/:id/:view?", async (c) => {
+    const { id, view } = c.req.param();
+    const shown = await showApplication(context, reference(c), id);
+    const signed = await shell(c);
+    if (view === undefined)
+      return c.html(applicationPage(signed, shown, await countRefused(context, reference(c), id)));
+    if (view === "access") return c.html(accessPage(signed, shown));
+    if (view === "requirements") return c.html(requirementsPage(signed, shown));
+    if (view === "configuration") {
+      const client = config.clients.find(({ clientId }) => clientId === id);
+      const differences = catalog && (await showDifferences(context, reference(c), catalog, id));
+      return c.html(configurationPage(signed, shown, { client, differences }));
+    }
+    if (view !== "activity") throw new Refused("not_found");
+    const before = c.req.query("before");
+    const query = {
+      application: id,
+      view: AUDIT_VIEWS.find((known) => known === c.req.query("view")) ?? "decisions",
+      ...(before ? { before } : {}),
+    };
+    return c.html(
+      activityPage(signed, shown, await showAudit(context, reference(c), query), query.view),
+    );
   });
+  // Writes a file for the operator and keeps nothing. Nothing here can change the deployment.
+  app.get("/connect", async (c) => c.html(connectPage(await shell(c), answersFrom(c), {})));
+  const wizard = async (c: C, download: boolean) => {
+    const signed = await shell(c);
+    const answers = answersFrom(c);
+    if (answers.clientId === "") return c.redirect("/connect");
+    const taken = await isRegistered(context, reference(c), answers.clientId);
+    const problems = problemsWith(config, answers, taken);
+    if (Object.keys(problems).length > 0)
+      return c.html(connectPage(signed, answers, problems), 400);
+    if (!download) return c.html(filePage(signed, answers, config.issuer));
+    return c.body(fileFor(answers), 200, {
+      "content-type": "application/yaml; charset=utf-8",
+      "content-disposition": attachment(`${answers.clientId}.yaml`),
+    });
+  };
+  app.get("/connect/file", (c) => wizard(c, false));
+  app.get("/connect/download", (c) => wizard(c, true));
+  /** Nobody else may fill it in. A link could otherwise hand an owner a file with its own addresses. */
+  const answersFrom = (c: C) => {
+    const own = ["same-origin", "none"].includes(c.req.header("sec-fetch-site") ?? "");
+    return answersOf((name) => (own ? c.req.query(name) : undefined));
+  };
   app.get("/system", async (c) => {
     const signed = await shell(c);
     const installation = {
@@ -278,6 +370,7 @@ export function createPortal({
       issuer: config.issuer,
       passwords: config.passwords !== undefined,
       sessions: config.sessions,
+      ownerPasskeys: await showNeeded(context, reference(c)),
     };
     return c.html(systemPage(signed, installation, signed.policies));
   });

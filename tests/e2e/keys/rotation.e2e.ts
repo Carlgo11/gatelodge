@@ -37,7 +37,7 @@ test("R02 sessions survive a rotation, and an owner recovers without the issuer"
   };
   const portalAccepts = async () => {
     await page.goto(`${ADMIN}/auth/login`);
-    await expect(page).toHaveURL(`${ADMIN}/people`);
+    await expect(page).toHaveURL(`${ADMIN}/overview`);
   };
   await page.goto(`${DEMO}/auth/login`);
   await passkey(page).click();
@@ -93,5 +93,5 @@ test("R02 sessions survive a rotation, and an owner recovers without the issuer"
   await page.goto(`${ADMIN}/auth/login`);
   await expect(page.getByText("To continue to Administration")).toBeVisible();
   await passkey(page).click();
-  await expect(page).toHaveURL(`${ADMIN}/people`);
+  await expect(page).toHaveURL(`${ADMIN}/overview`);
 });

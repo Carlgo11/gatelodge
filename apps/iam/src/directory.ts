@@ -1,6 +1,7 @@
 import { SQL } from "bun";
 import { ADMIN_CLIENT, type Reference, resolveUsable } from "./access.ts";
-import { type Context, isUuid, Refused, type Tx } from "./runtime.ts";
+import { compare, type readEntries } from "./registry.ts";
+import { after, type Context, isUuid, MINUTE, Refused, type Tx } from "./runtime.ts";
 
 /**
  * Everything the portal shows. Each read checks the session and ownership itself, in the same
@@ -23,6 +24,75 @@ const known = (id: string) => {
   return id;
 };
 
+export const showNeeded = (context: Context, reference: string) =>
+  asOwner(context, reference, async (tx) => {
+    const [found] = await tx<[{ needed: number }]>`SELECT iam.needed_owner_keys()::int AS needed`;
+    return found.needed;
+  });
+export interface Overview {
+  at: Date;
+  /** Passkeys of whoever asks, and how many an owner needs. */
+  keys: number;
+  needed: number;
+  owners: number;
+  /** Works, not messages. Of those that wait, the newest thousand messages are counted. */
+  sent: { waiting: number; failed: number };
+  /** Without the portal. */
+  applications: { clientId: string; name: string; enabled: boolean }[];
+  done: { application: boolean; group: boolean; person: boolean; session: boolean };
+  recent: Pick<AuditRow, "type" | "at" | "actor" | "target" | "details">[];
+}
+export const showOverview = (context: Context, reference: string): Promise<Overview> =>
+  asOwner(context, reference, async (tx, now, { principalId }) => {
+    const [facts] = await tx<
+      [Pick<Overview, "keys" | "needed" | "owners" | "done"> & { waiting: number; failed: number }]
+    >`
+      SELECT iam.usable_keys(${principalId})::int AS keys, iam.needed_owner_keys()::int AS needed,
+        (SELECT count(*)::int FROM iam.owners o JOIN iam.principals p ON p.id = o.principal_id
+          WHERE p.state = 'active') AS owners,
+        (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM iam.deliveries
+          WHERE failed_at IS NOT NULL) AS failed,
+        -- Each is sent twice, and one of them is enough.
+        (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM (
+            SELECT * FROM iam.deliveries WHERE NOT delivered AND failed_at IS NULL
+            ORDER BY created_at DESC LIMIT 1000) d
+          WHERE NOT EXISTS (SELECT 1 FROM iam.deliveries s WHERE s.principal = d.principal
+            AND s.created_at = d.created_at AND s.work = d.work AND s.delivered)) AS waiting,
+        jsonb_build_object(
+          'application', EXISTS (SELECT 1 FROM iam.applications
+            WHERE client_id <> ${ADMIN_CLIENT} AND removed_at IS NULL),
+          'group', EXISTS (SELECT 1 FROM iam.grants g JOIN iam.resources r ON r.id = g.resource_id
+            JOIN iam.applications a ON a.id = r.application_id AND a.removed_at IS NULL
+            JOIN iam.groups k ON k.id = g.group_id AND k.state = 'active' AND k.principal_id IS NULL
+            WHERE g.revoked_at IS NULL AND (g.valid_until IS NULL OR g.valid_until > ${now})),
+          'person', EXISTS (SELECT 1 FROM iam.principals WHERE state = 'active' AND id <> ${principalId}),
+          'session', EXISTS (SELECT 1 FROM iam.rp_sessions s JOIN iam.applications a ON a.id = s.application_id
+            WHERE a.client_id <> ${ADMIN_CLIENT})) AS done`;
+    const applications = await tx<Overview["applications"]>`
+      SELECT a.client_id AS "clientId", a.name, ${opened(tx, context)} AS enabled FROM iam.applications a
+      WHERE a.client_id <> ${ADMIN_CLIENT} AND a.removed_at IS NULL ORDER BY lower(a.name), a.client_id`;
+    // Decisions can be very many, so this looks no further back than it can quickly.
+    const recent = await tx<Overview["recent"]>`
+      SELECT e.event_type AS type, e.occurred_at AS at, e.details,
+        coalesce(actor.display_name, e.actor_kind) AS actor,
+        coalesce(target.display_name, k.label, a.name, about.label, '') AS target
+      FROM (SELECT * FROM iam.audit_events ORDER BY sequence DESC LIMIT 5000) e
+      LEFT JOIN iam.principals actor ON actor.id = e.actor_id
+      LEFT JOIN iam.principals target ON target.id = e.target_id
+      LEFT JOIN iam.groups k ON k.id = e.target_id LEFT JOIN iam.applications a ON a.id = e.target_id
+      LEFT JOIN iam.groups about ON about.id::text = e.details->>'group'
+      WHERE e.outcome = 'success' AND e.event_type ~
+        '^(application|grant|group|installation|invitation|membership|owner|principal|revocation)[.]|^access[.](given|ended)$'
+      ORDER BY e.sequence DESC LIMIT 5`;
+    const { waiting, failed, ...rest } = facts;
+    return {
+      ...rest,
+      at: now,
+      sent: { waiting, failed },
+      applications: [...applications],
+      recent: [...recent],
+    };
+  });
 export const showOwner = (context: Context, reference: string) =>
   asOwner(context, reference, async (tx, _now, { principalId }) => {
     const [owner] = await tx<[Portrait & { email: string }]>`
@@ -36,6 +106,8 @@ export interface Portrait {
 
 /** Longer lists are cut here. The page says how many there are. */
 export const LISTED = 200;
+/** People and groups come in pages of this many. */
+export const PAGE = 50;
 export const PERSON_STATES = [
   "active",
   "pending",
@@ -80,7 +152,11 @@ type Counted<Row> = Row & { total: number };
 export const listPeople = (
   context: Context,
   reference: string,
-  { search = "", state }: { search?: string; state?: PersonState | undefined } = {},
+  {
+    search = "",
+    state,
+    page = 1,
+  }: { search?: string; state?: PersonState | undefined; page?: number } = {},
 ): Promise<{ people: PersonRow[]; total: number }> =>
   asOwner(context, reference, async (tx, now) => {
     const rows = await tx<Counted<PersonRow>[]>`
@@ -94,7 +170,7 @@ export const listPeople = (
         CASE WHEN p.state <> 'removed' AND p.expires_at <= ${now} THEN 'expired' ELSE p.state END AS state) s
       WHERE CASE WHEN ${state ?? null}::text IS NULL THEN s.state <> 'removed' ELSE s.state = ${state ?? null}::text END
         AND (${search} = '' OR strpos(lower(p.display_name || ' ' || p.email), lower(${search})) > 0)
-      ORDER BY lower(p.display_name), p.id LIMIT ${LISTED}`;
+      ORDER BY lower(p.display_name), p.id LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`;
     return {
       total: rows[0]?.total ?? 0,
       people: rows.map(({ total: _, ...row }) => row),
@@ -357,7 +433,7 @@ export interface GroupRow {
 export const listGroups = (
   context: Context,
   reference: string,
-  search = "",
+  { search = "", page = 1 }: { search?: string; page?: number } = {},
 ): Promise<{ groups: GroupRow[]; total: number }> =>
   asOwner(context, reference, async (tx, now) => {
     const rows = await tx<Counted<GroupRow>[]>`SELECT k.id, k.label, count(*) OVER ()::int AS total,
@@ -367,7 +443,7 @@ export const listGroups = (
           AND revoked_at IS NULL AND (valid_until IS NULL OR valid_until > ${now})) AS grants
       FROM iam.groups k WHERE k.state = 'active' AND k.principal_id IS NULL
         AND (${search} = '' OR strpos(lower(k.label), lower(${search})) > 0)
-      ORDER BY lower(k.label), k.id LIMIT ${LISTED}`;
+      ORDER BY lower(k.label), k.id LIMIT ${PAGE} OFFSET ${(page - 1) * PAGE}`;
     return {
       total: rows[0]?.total ?? 0,
       groups: rows.map(({ total: _, ...row }) => row),
@@ -467,6 +543,7 @@ export interface ApplicationDetail extends Omit<ApplicationRow, "people" | "kept
   /** The oldest sign-in it accepts. Null accepts any that is still live. */
   verifiedMinutes: number | null;
   needsDevice: boolean;
+  nonce: string;
   /** `all` is what a group gives in every application. */
   groups: (Holder & { label: string; all: PolicyRight[] })[];
   people: (Holder & { name: string })[];
@@ -495,7 +572,8 @@ export const showApplication = (
         ${opened(tx, context)} AS enabled,
         allowed_methods AS methods, session_absolute_minutes AS "absoluteMinutes",
         session_idle_minutes AS "idleMinutes", max_authentication_age_minutes AS "verifiedMinutes",
-        requires_device_evidence AS "needsDevice" FROM iam.applications a
+        requires_device_evidence AS "needsDevice", nonce
+        FROM iam.applications a
         WHERE client_id = ${clientId} AND removed_at IS NULL`;
     if (!found) throw new Refused("not_found");
     const { id, ...application } = found;
@@ -534,6 +612,64 @@ export const showApplication = (
     };
   });
 
+export type Catalog = ReturnType<typeof readEntries>;
+/** Requests about it that were refused in the last seven days. Looks at the newest 10,000 of all. */
+export const countRefused = (
+  context: Context,
+  reference: string,
+  clientId: string,
+): Promise<{ refused: number; whole: boolean }> =>
+  asOwner(context, reference, async (tx, now) => {
+    const [found] = await tx<[{ refused: number; whole: boolean }]>`
+      WITH denied AS MATERIALIZED (SELECT target_id FROM iam.audit_events
+        WHERE event_type = 'access.decided' AND outcome = 'denied'
+          AND occurred_at > ${after(now, -7 * 24 * 60 * MINUTE)}
+        ORDER BY occurred_at DESC LIMIT 10001)
+      SELECT (SELECT count(*) FROM denied) <= 10000 AS whole,
+        (SELECT count(*)::int FROM denied WHERE target_id IN (SELECT r.id FROM iam.resources r
+          JOIN iam.applications a ON a.id = r.application_id WHERE a.client_id = ${clientId})) AS refused`;
+    return found;
+  });
+/** What is registered against the files. Empty if they agree, null if the files don't say. */
+export const showDifferences = (
+  context: Context,
+  reference: string,
+  { entries, held }: Catalog,
+  clientId: string,
+): Promise<{ what: string; refused: boolean }[] | null> =>
+  asOwner(context, reference, async (tx) => {
+    const entry = entries.find((one) => one.clientId === clientId);
+    if (!entry) return null;
+    const { content, rules } = await compare(tx, entry, held);
+    return [...content, ...rules];
+  });
+export interface Difference {
+  clientId: string;
+  name: string;
+  isNew: boolean;
+}
+/** Which applications are not registered as their files say. */
+export const listDifferences = (
+  context: Context,
+  reference: string,
+  { entries, held }: Catalog,
+): Promise<Difference[]> =>
+  asOwner(context, reference, async (tx) => {
+    const found: Difference[] = [];
+    for (const entry of entries) {
+      const { known, content, rules } = await compare(tx, entry, held);
+      if (content.length + rules.length > 0)
+        found.push({ clientId: entry.clientId, name: entry.name, isNew: !known });
+    }
+    return found;
+  });
+/** Also one that was removed, because its ID is never used again. */
+export const isRegistered = (context: Context, reference: string, clientId: string) =>
+  asOwner(context, reference, async (tx) => {
+    const found = await tx`SELECT 1 FROM iam.applications WHERE client_id = ${clientId}`;
+    return found.length > 0;
+  });
+
 export interface AuditRow {
   sequence: string;
   at: Date;
@@ -557,6 +693,8 @@ export const AUDIT_VIEWS = ["changes", "refusals", "decisions", "all"] as const;
 export interface AuditQuery {
   view?: (typeof AUDIT_VIEWS)[number];
   person?: string;
+  /** Only what is about this application: itself, what it holds and who was given that. */
+  application?: string;
   /**
    * Part of the name of whoever or whatever an event is about, or of what happened. The reference
    * someone was given finds everything about that request instead, whatever the view.
@@ -574,7 +712,16 @@ const AUDIT_PAGE = 50;
 export const showAudit = (
   context: Context,
   reference: string,
-  { view = "changes", person, search = "", types = [], before, from, until }: AuditQuery = {},
+  {
+    view = "changes",
+    person,
+    application,
+    search = "",
+    types = [],
+    before,
+    from,
+    until,
+  }: AuditQuery = {},
 ): Promise<{ events: AuditRow[]; older: string | null; deliveries: Delivery[] }> =>
   asOwner(context, reference, async (tx) => {
     const about = person ? known(person) : null;
@@ -583,6 +730,22 @@ export const showAudit = (
     if (before !== undefined && !/^[0-9]{1,18}$/.test(before)) throw new Refused("invalid_input");
     // A search with few matches reads the whole log, however long it has become.
     await tx`SET LOCAL statement_timeout = '5s'`;
+    const isIn = (
+      e: SQL.Query<unknown>,
+    ) => tx`(${before ?? null}::bigint IS NULL OR ${e}.sequence < ${before ?? null}::bigint)
+        AND CASE ${request ? "all" : view}::text WHEN 'changes' THEN ${e}.event_type NOT IN ('access.decided', 'change.prepared', 'change.applied') AND ${e}.outcome = 'success'
+          WHEN 'refusals' THEN ${e}.outcome = 'denied' WHEN 'decisions' THEN ${e}.event_type = 'access.decided'
+          ELSE true END`;
+    // The newest of each thing by the index, because a busy application has a long history.
+    const source = application
+      ? tx`(SELECT x.* FROM (
+          SELECT a.id FROM iam.applications a WHERE a.client_id = ${application}
+          UNION SELECT r.id FROM iam.resources r JOIN iam.applications a ON a.id = r.application_id WHERE a.client_id = ${application}
+          UNION SELECT g.id FROM iam.grants g JOIN iam.resources r ON r.id = g.resource_id
+            JOIN iam.applications a ON a.id = r.application_id WHERE a.client_id = ${application}) part
+          CROSS JOIN LATERAL (SELECT y.* FROM iam.audit_events y WHERE y.target_id = part.id AND ${isIn(tx`y`)}
+            ORDER BY y.sequence DESC LIMIT ${AUDIT_PAGE + 1}) x)`
+      : tx`iam.audit_events`;
     const events = await tx<AuditRow[]>`
       SELECT e.sequence::text, e.occurred_at AS at, e.event_type AS type,
         coalesce(actor.display_name, e.actor_kind) AS actor, e.outcome = 'denied' AS denied,
@@ -591,20 +754,17 @@ export const showAudit = (
           'clientId', around.client_id, 'kind', r.kind, 'key', r.key) END AS resource,
         e.reason_code AS reason, e.details,
         e.correlation_id::text AS reference
-      FROM iam.audit_events e LEFT JOIN iam.principals actor ON actor.id = e.actor_id
+      FROM ${source} e LEFT JOIN iam.principals actor ON actor.id = e.actor_id
       LEFT JOIN iam.principals target ON target.id = e.target_id LEFT JOIN iam.groups k ON k.id = e.target_id
       LEFT JOIN iam.applications a ON a.id = e.target_id LEFT JOIN iam.resources r ON r.id = e.target_id
       -- A membership or grant has no name, but its group does.
       LEFT JOIN iam.groups about ON about.id::text = e.details->>'group'
       LEFT JOIN iam.applications around ON around.id = r.application_id
-      WHERE (${before ?? null}::bigint IS NULL OR e.sequence < ${before ?? null}::bigint)
+      WHERE ${isIn(tx`e`)}
         AND (${about}::uuid IS NULL OR e.actor_id = ${about}::uuid OR e.target_id = ${about}::uuid)
         AND (${from ?? null}::timestamptz IS NULL OR e.occurred_at >= ${from ?? null}::timestamptz)
         AND (${until ?? null}::timestamptz IS NULL OR e.occurred_at < ${until ?? null}::timestamptz)
         AND (${request}::uuid IS NULL OR e.correlation_id = ${request}::uuid)
-        AND CASE ${request ? "all" : view}::text WHEN 'changes' THEN e.event_type NOT IN ('access.decided', 'change.prepared', 'change.applied') AND e.outcome = 'success'
-          WHEN 'refusals' THEN e.outcome = 'denied' WHEN 'decisions' THEN e.event_type = 'access.decided'
-          ELSE true END
         AND (${search} = '' OR ${request}::uuid IS NOT NULL OR e.event_type = ANY(${tx.array(types, "text")}) OR strpos(lower(concat_ws(' ', translate(e.event_type, '._', '  '), actor.display_name,
           actor.email, target.display_name, target.email, k.label, a.name, r.label, about.label, around.name)),
           lower(${search})) > 0)

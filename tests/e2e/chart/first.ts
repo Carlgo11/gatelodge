@@ -24,7 +24,7 @@ export async function firstSignIn(page: Page) {
     await expect(page.getByText("To continue to Administration")).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "Continue" }).click();
   };
-  const people = page.getByRole("heading", { name: "People" });
+  const people = page.getByRole("navigation", { name: "Administration" });
   await signIn();
   await expect(people).toBeVisible({ timeout: 20_000 });
   return { signIn, people };

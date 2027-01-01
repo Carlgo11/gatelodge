@@ -4,10 +4,11 @@ The portal runs on a host of its own and is for owners only. Owners are admitted
 
 | Page | What an owner can do |
 |---|---|
+| Overview | Where the portal opens. What needs attention, the latest changes, what this service can see with the time, and what it can't. A new installation has [the first steps](#the-first-steps) here |
 | People | Search, filter by status and invite members and guests |
 | Person | See assigned access, which group gives it and what the policies also need, groups, sign-in methods and sessions. Edit details, give access, sign out everywhere, suspend, resume, wipe, remove, erase the name of someone removed, and replace or cancel an invitation |
 | Groups | Create, rename and archive. Add and end memberships and access |
-| Applications | See groups, people, session limits and what the policies need, and give access. The registry itself changes only [offline](applications.md) |
+| Applications | Each has five pages: what it is at a glance, access to see and give, its configuration and where its file differs, what the policies need, and recorded activity. *Connect an application* [writes a file](applications.md#write-the-file-in-the-portal). The registry itself changes only [offline](applications.md) |
 | Policies, under Applications | Read the policies this service expects: each rule in a line, with what it needs besides the grant, and the source to copy or download. Names kinds of resource that no policy is about. Nothing there changes them |
 | Audit log | Filter by view, person and days in UTC, and search names, events or a reference. A refusal by policy leads to the rules that can apply to it today. Shows sign-outs that have not reached the issuer |
 | System information | Read where people sign in, the issuer, the limits of a sign-in, whether passwords are on, and the policy version this service expects. Says what the service can't know. Nothing there changes anything |
@@ -19,12 +20,23 @@ The pages call the portal *Administration*. Its sections are on the left, or in 
 
 If the policy files are wrong, nobody can open an application. Every page then says so and leads to the reason.
 
-Lists of people, groups and applications stop at 200 entries and say so. Search to find the rest. The audit log has pages of 50. The reference on an error page finds every entry of that request in the audit log. There is none if the request itself was refused, which [only the log of the login service](../operations/troubleshooting.md) says. A decision for an application has the ID the application was given instead. If a portal session is over, the refusal is recorded for the person whose session it was, who need not be the one who tried.
+People, groups and the audit log have pages of 50. Lists inside a page stop at 200 entries and say so. The reference on an error page finds every entry of that request in the audit log. There is none if the request itself was refused, which [only the log of the login service](../operations/troubleshooting.md) says. A decision for an application has the ID the application was given instead. If a portal session is over, the refusal is recorded for the person whose session it was, who need not be the one who tried.
 
 Two pages on the login host are for everyone. Their menu offers *Administration* to owners only:
 
 - `/` lists the applications that the person was given and that are on. The policies can still refuse one. One is linked if its client has a `launch` address.
 - `/profile` needs a sign-in with a passkey. People add, rename and revoke their own ways to sign in and end their own sessions. Only an owner changes a name or an address.
+
+## What the overview says
+
+- **Needs attention** holds only what this service knows to be wrong: too few passkeys of your own, wrong policy files or a policy service that doesn't answer, kinds of access without a policy, sign-outs that could not be delivered, and applications that differ from their files or have none. If it is empty, it says that other things are not checked.
+- **Applications are compared** with the files the service read when it started. After an upgrade, `ssoctl app apply` ends a difference.
+- **Latest changes** looks at the last 5,000 entries of the audit log. Many access decisions can push a change out. The audit log still has it.
+- **Not checked here**: certificates, versions, running services and backups. `ssoctl status` tells about the first three.
+
+### The first steps
+
+They follow from facts: a second passkey, a connected application, a group with access to one, another person who is set up, and a sign-in to an application. They disappear when all but the spare passkey is done. *Hide these steps* puts a cookie into this browser and changes nothing else. What needs attention stays visible.
 
 ## How a change is made
 
@@ -70,5 +82,4 @@ Both need the portal's session cookie, exact origin and CSRF token, so this is n
 ## Not built yet
 
 - Administration by script. Every change needs an owner's passkey in a browser.
-- Redirect addresses and actions on an application's page.
 - Names and reasons with invisible characters, such as the joiners in some Persian and Sinhala names. They are refused, because two names could then look the same.

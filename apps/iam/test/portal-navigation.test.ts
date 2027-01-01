@@ -52,6 +52,7 @@ test("W1-1 the menu on personal pages offers only what the server lets this pers
 test("W1-1 administration names itself, lists its sections and marks the one that is open", async () => {
   const markup = await people();
   expect(linksIn(sectionsOf(markup))).toEqual([
+    ["Overview", "/overview"],
     ["People", "/people"],
     ["Groups", "/groups"],
     ["Applications", "/applications"],
@@ -96,6 +97,7 @@ const installation: Installation = {
   issuer: "https://issuer.example.test",
   passwords: false,
   sessions: { absoluteMinutes: 480, idleMinutes: 45 },
+  ownerPasskeys: 2,
 };
 test("W1-3 system information says what the service was started with, and what it can't know", async () => {
   const text = textOf(
@@ -107,6 +109,7 @@ test("W1-3 system information says what the service was started with, and what i
     "Passwords with a code Off",
     "A sign-in lasts at most 8 hours",
     "And without use 45 minutes",
+    "Passkeys an owner needs 2",
     "Expected version office_1_54442b8a2cc4…",
     "Last answered 2026-01-02 05:06 UTC",
     "Not checked here",

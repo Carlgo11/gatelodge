@@ -66,7 +66,7 @@ test("R01 after a restore old access stays dead, and people come back one by one
   await finish(page);
   await page.goto(ADMIN);
   await passkey(page).click();
-  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Administration" })).toBeVisible();
 
   await page.goto(`${ADMIN}/people/${robin.principalId}`);
   await page.getByRole("button", { name: "New invitation" }).click();
