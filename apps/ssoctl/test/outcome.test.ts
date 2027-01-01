@@ -143,12 +143,15 @@ test("U2-1 a silent cluster can be left at once, and a change that is done stays
   }
 
   await cluster.change({ odd: [{ when: "delete --raw", silent: true }] });
+  // A clean-up from before is not the one to wait for.
+  await rm(join(cluster.folder, "calls"), { force: true });
   const late = await interrupted(cluster, DISABLE, called("delete --raw"));
   expect(late.code, late.err).toBe(0);
   expect(late.out).toContain("Done. wiki is closed");
   expect(late.err).toContain("ends by itself");
 
   await cluster.change({ odd: [{ when: "get pods", silent: true }], job: null });
+  await rm(join(cluster.folder, "calls"), { force: true });
   const look = await interrupted(cluster, ["status"], called("get pods"));
   expect([look.code, look.out]).toEqual([130, ""]);
 }, 30_000);
