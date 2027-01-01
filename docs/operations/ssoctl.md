@@ -24,7 +24,7 @@ A program you built yourself has the version `0.0.0`, like the chart in the chec
 | `branding preview [FOLDER]` | Makes pages that [show your branding](../administration/branding.md#see-it-first), outside the folder | |
 | `backup create NEW_FOLDER --server "..."` | [Copies both databases](backup-restore.md#back-up) into a new private folder, with a manifest | `pg_dump`, `pg_restore`, `kubectl` |
 | `backup verify FOLDER` | Compares a backup with its manifest and restores it for a trial | `docker` |
-| `restore FOLDER --server "..."` | [Restores a backup](backup-restore.md#restore) step by step, and goes on where it stopped | `pg_restore`, `kubectl` |
+| `restore FOLDER --server "..."` | [Restores a backup](backup-restore.md#restore) step by step, and goes on where it stopped | `pg_restore`, `psql`, `kubectl` |
 | `preflight [FOLDER]` | [Checks everything](#preflight) before you install or upgrade | `helm`, `kubectl` |
 | `owner init` | Makes the first owner and shows a [one-time code](#one-time-codes) | `kubectl` |
 | `owner rotate` | Gives the first owner a new code if the setup was never finished | `kubectl` |

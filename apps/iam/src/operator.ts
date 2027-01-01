@@ -92,7 +92,7 @@ const ABOUT_APPLICATIONS = {
   "remove-application": "ID --confirm=ID",
   status: "",
   "owner-passkeys": "[1-5] [--expect=NOW,FEWER]",
-  "distrust-restored": "[--confirm=LOGIN_HOST]",
+  "distrust-restored": "[--confirm=LOGIN_HOST [--load=ID]]",
 } as const;
 type AboutApplications = keyof typeof ABOUT_APPLICATIONS;
 const isAbout = (name: string): name is AboutApplications =>
@@ -122,6 +122,7 @@ interface Given {
   digest?: string | undefined;
   /** The login host, typed for another program. */
   host?: string | undefined;
+  load?: string | undefined;
 }
 /** Null if it is not exactly how the command is used. */
 function given(): Given | null {
@@ -137,9 +138,11 @@ function given(): Given | null {
         json: { type: "boolean", default: false },
         confirm: { type: "string" },
         expect: { type: "string" },
+        load: { type: "string" },
       },
     });
-    const { json, confirm, expect } = values;
+    const { json, confirm, expect, load } = values;
+    if (load !== undefined && (name !== RESTORED || !/^[0-9a-f-]{36}$/.test(load))) return null;
     const [id, ...more] = positionals;
     const takesId = name.endsWith("-application");
     if (more.length > 0 || (id !== undefined && !takesId && name !== OWNERS)) return null;
@@ -148,7 +151,7 @@ function given(): Given | null {
     if (name === RESTORED)
       return expect !== undefined || (json && confirm === undefined)
         ? null
-        : { json, host: confirm };
+        : { json, host: confirm, load };
     if (name === "remove-application" ? confirm !== id : confirm !== undefined) return null;
     if (name === "apply-applications" && expect !== undefined)
       return /^[0-9a-f]{64}$/.test(expect) ? { json, digest: expect } : null;
@@ -252,12 +255,12 @@ async function aboutOwners(context: Context, { json, owners }: Given) {
   if (json) return answer({ result, ownerPasskeys: await ownerPasskeys(context) });
   console.log(`${needsPasskeys(wanted)}${result === "nothing" ? " already" : ""}`);
 }
-async function distrust(context: Context, { json, host: typed }: Given) {
+async function distrust(context: Context, { json, host: typed, load }: Given) {
   const host = new URL(config.loginOrigin).host;
   if (!json)
     console.log("Ends every passkey, password, invitation, session and membership of everyone.");
   if ((typed ?? ask(`Type ${host} to do this:`)) !== host) throw new Refused("invalid_input");
-  const { count: people, suspendedOwners } = await distrustRestored(context);
+  const { count: people, suspendedOwners } = await distrustRestored(context, load);
   if (json) return answer({ result: "done", restored: { people, suspendedOwners } });
   console.log(`People who need a new invitation or recovery: ${people}`);
   for (const email of suspendedOwners)

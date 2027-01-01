@@ -74,7 +74,7 @@ export async function standIn(start: Partial<Cluster> = {}) {
   };
 }
 /** What to wait for on the screen or elsewhere, and what to type then. */
-type Typing = [RegExp | (() => Promise<boolean>), string];
+type Typing = [RegExp | ((screen: string) => Promise<boolean>), string];
 async function typed(args: string[], env: Record<string, string>, cwd: string, answers: Typing[]) {
   let screen = "";
   const child = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), ...args], {
@@ -89,7 +89,7 @@ async function typed(args: string[], env: Record<string, string>, cwd: string, a
     },
   });
   for (const [what, answer] of answers) {
-    const seen = async () => (what instanceof RegExp ? what.test(screen) : await what());
+    const seen = async () => (what instanceof RegExp ? what.test(screen) : await what(screen));
     while (!(await seen()) && child.exitCode === null) await Bun.sleep(10);
     child.terminal?.write(answer);
   }

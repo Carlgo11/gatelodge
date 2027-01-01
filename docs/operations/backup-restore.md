@@ -37,10 +37,11 @@ ssoctl restore ../backup-monday --server "host=db.example.com user=postgres sslm
 - **Before it stops anything**, it refuses a changed file, a backup from a later version, another `hydra-system` and an installation of another version. Then you type the name of the database server, and it replaces both databases.
 - **You run Helm, or let Argo CD do it.** It says when, and with what. Then it looks whether the migrations were made and whether everything runs.
 - **It asks what only you know**, such as whether an application should be open, and lists at the end what is left to do in the portal.
-- **If something fails, it stops there.** Until step 6 nobody can reach anything, and nothing from the backup can be used. The output says what to do and how to go on. It keeps how far it came in `restore.json`, beside the backup. Go on from the same folder. A load that was cut off is repeated from the start.
+- **If something fails, it stops there** and says whether people can reach the service, what to do and how to go on. If the service runs with what came back, it stops it again. It keeps how far it came in `restore.json`, beside the backup. Go on from the same folder. A load that was cut off is repeated from the start.
+- **It marks both databases** with a comment when it has loaded them. So it notices if the installation uses others, or if something else was restored since, and begins nothing that would rest on them.
 - On a new database server first run `roles.sql`. On a new cluster first create the Secrets.
 
-It needs [these rights](ssoctl.md#rights-in-the-cluster) in the cluster, and the highest in the database.
+It uses `pg_restore` and `psql`, and needs [these rights](ssoctl.md#rights-in-the-cluster) in the cluster, and the highest in the database.
 
 ## Restore by hand
 

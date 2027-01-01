@@ -26,6 +26,7 @@ async function world(more: Partial<Cluster> = {}) {
   const iam = {
     policyVersion: "r1",
     loginOrigin: "https://id.example.test",
+    database: { host: HOST, port: 5432 },
     clients: [{ clientId: "wiki", serviceIdentity: "wiki" }],
   };
   const cluster = await standIn({
@@ -41,6 +42,7 @@ async function world(more: Partial<Cluster> = {}) {
     ...more,
   });
   const rows = MIGRATIONS.map(({ name, sha256 }) => `${name}\t${sha256}\t2027-01-01`);
+  await Bun.write(join(cluster.folder, "rows"), `${rows.join("\n")}\n`);
   const copy = [
     "COPY public.iam_migrations (name, sha256, applied_at) FROM stdin;",
     ...rows,
@@ -54,9 +56,12 @@ async function world(more: Partial<Cluster> = {}) {
     pg_dump: `${note}
 for one in "$@"; do case "$one" in --file=*) file="\${one#--file=}";; --version) echo "pg_dump (PostgreSQL) 18.7"; exit 0;; esac; done
 echo "$*" > "$file"; ${fails("dump")}; exit 0`,
-    pg_restore: `case "$*" in *--data-only*) /bin/cat ${cluster.folder}/copy; exit 0;; esac
+    pg_restore: `case "$*" in *--data-only*) /bin/cat ${cluster.folder}/copy; exit 0;; --list*) exit 0;; esac
 ${note}; ${fails("restore")}; exit 0`,
-    docker: `${note}; ${fails("docker")}; case "$*" in *psql*Atc*) echo ${MIGRATIONS.length};; esac; /bin/cat > /dev/null; exit 0`,
+    psql: `${note}; ${fails("psql")}; text=$(/bin/cat)
+database=$(echo "$text" | /bin/sed -n "s/.*datname = '\\([a-z]*\\)'.*/\\1/p")
+[ -z "$database" ] && echo on || echo "$text" | /bin/sed -n "s/.*gatelodge restore \\([0-9a-f-]*\\) .*/\\1/p" > "${cluster.folder}/mark-$database"`,
+    docker: `${note}; ${fails("docker")}; case "$*" in *iam_migrations*) /bin/cat ${cluster.folder}/rows;; *) /bin/cat > /dev/null;; esac; exit 0`,
   };
   for (const [name, text] of Object.entries(programs)) {
     const path = join(cluster.folder, "bin", name);
@@ -149,6 +154,12 @@ test("U4-2 a backup is fine only if its files are the same and a real restore wo
   expect(calls).toMatch(/docker run .*--network none/);
   expect(calls.trim().split("\n").at(-1)).toMatch(/^docker rm --force --volumes gatelodge-verify-/);
 
+  const rows = Bun.file(join(w.folder, "rows"));
+  const right = await rows.text();
+  await Bun.write(rows, right.replace(/[0-9a-f]{8}\t/, "00000000\t"));
+  expect((await verify()).code, "a migration with other contents").toBe(1);
+  await Bun.write(rows, right);
+
   await w.set("docker");
   expect((await verify()).code, "a Docker that does not work").not.toBe(0);
   await w.unset("docker");
@@ -197,6 +208,7 @@ test("U4-3 and U4-5 a restore goes in the guide's order, and asks a person what 
   const calls = (await w.calls()).slice(before);
   const at = (what: RegExp) => calls.findIndex((call) => what.test(call));
   const order = [
+    at(/^psql /),
     at(/scale --replicas=0/),
     at(/^pg_restore .*iam\.dump/),
     at(/^pg_restore .*hydra\.dump/),
@@ -222,14 +234,8 @@ test("U4-3 whatever fails leaves everything stopped, and the next start goes on 
   expect((await w.state()).replicas).toMatchObject({ edge: 0, iam: 0, worker: 0, hydra: 0 });
   await w.unset("restore");
 
-  // Something else starts it again, such as Argo CD.
+  // Something else started it again meanwhile, such as Argo CD. Nothing is loaded, so it stops it again.
   await w.change({ replicas: RUNNING });
-  const started = await w.restore(ENTER);
-  expect([started.code, /Something started it again/.test(started.screen)], started.screen).toEqual(
-    [1, true],
-  );
-  await w.change({ replicas: { ...RUNNING, edge: 0, iam: 0, worker: 0, hydra: 0 } });
-
   const cut = await w.restore(ENTER, [/Did it go through\?/, YES]);
   expect(cut.code, cut.screen).toBe(4);
   const { done } = await Bun.file(join(w.backup, "restore.json")).json();
@@ -299,3 +305,77 @@ test("U4-4 a key is recognized without being in the backup", () => {
   expect(isSameKey("y".repeat(64), made)).toBeFalse();
   expect(fingerprint("x".repeat(64)).hash).not.toBe(made.hash);
 });
+
+test("U4-3 it says whether people can get in, and stops what runs with what came back", async () => {
+  const w = await world({ forbidden: ["scale --replicas=0"] });
+  await w.create();
+  const kept = await w.restore(ENTER);
+  expect(kept.screen).toContain("People may still reach the service as it was");
+  expect(kept.screen).not.toContain("Nobody can sign in");
+  await w.change({ forbidden: [] });
+
+  // The upgrade was made without stopped=true.
+  const { screen, code } = await w.type(
+    ["restore", w.backup, "--server", SERVER, "--context", "prod"],
+    [
+      ENTER,
+      [
+        async (seen) => {
+          if (!/Did it go through\?/.test(seen)) return false;
+          await w.change({ replicas: RUNNING });
+          return true;
+        },
+        YES,
+      ],
+    ],
+  );
+  expect(code, screen).toBe(1);
+  expect(screen).toContain("The service ran with what came back, and was stopped again");
+  expect(screen).toMatch(/helm --kube-context=prod -n gatelodge upgrade --install gatelodge/);
+  expect((await w.state()).replicas).toMatchObject({ edge: 0, iam: 0, worker: 0, hydra: 0 });
+}, 60_000);
+
+test("U4-3 it never goes on with databases that another restore loaded, or that the installation doesn't use", async () => {
+  const w = await world();
+  await w.create();
+  const until = [/as it should be now\?/, "n\n"] as [RegExp, string];
+  const first = await w.restore(ENTER, [/Did it go through\?/, YES], until);
+  expect(first.code, first.screen).toBe(1);
+  const mine = await Bun.file(join(w.folder, "mark-iam")).text();
+  for (const database of ["iam", "hydra"]) {
+    await Bun.write(join(w.folder, `mark-${database}`), crypto.randomUUID());
+    const other = await w.type(["restore", w.backup]);
+    expect([other.code, /does not use the databases/.test(other.screen)], other.screen).toEqual([
+      1,
+      true,
+    ]);
+    await Bun.write(join(w.folder, `mark-${database}`), mine);
+  }
+  // The databases say that nothing was ended, whatever the file beside the backup says.
+  await w.change({ ended: null });
+  const skipped = await w.type(["restore", w.backup]);
+  expect(skipped.screen).toContain("does not say that what came back was ended");
+}, 60_000);
+
+test("U4-3 a sign-out that was given up is named with the command that sends it again", async () => {
+  const w = await world({ failed: 1 });
+  await w.create();
+  const ran = await w.restore(ENTER, [/Did it go through\?/, YES], [/as it should be now\?/, YES]);
+  expect([ran.code, /retry-revocations/.test(ran.screen)], ran.screen).toEqual([1, true]);
+}, 60_000);
+
+test("U4-4 a connection that does not work, or leads elsewhere, shows before anything stops", async () => {
+  const w = await world();
+  await w.create();
+  await w.set("psql");
+  const no = await w.restore();
+  expect([no.code, /Nothing was stopped/.test(no.screen)], no.screen).toEqual([3, true]);
+  await w.unset("psql");
+  const tunnel = await w.type(
+    ["restore", w.backup, "--server", "host=localhost port=7777 user=postgres"],
+    [[/Type localhost:7777/, "localhost\n"]],
+  );
+  expect(tunnel.screen).toContain(`the installation uses ${HOST}:5432`);
+  expect(tunnel.code).toBe(1);
+  expect((await w.state()).replicas).toEqual(RUNNING);
+}, 60_000);

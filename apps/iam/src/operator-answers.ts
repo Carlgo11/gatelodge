@@ -90,6 +90,12 @@ export const operatorAnswer = z.discriminatedUnion("result", [
     /** Only from "status". */
     status: z
       .strictObject({
+        /** Which restore each database is from, and whether what came back was ended. */
+        loaded: z.strictObject({
+          iam: z.string().nullable(),
+          hydra: z.string().nullable(),
+          ended: z.boolean(),
+        }),
         /** Migrations this version has and the database does not. */
         pendingMigrations: z.int().nonnegative(),
         owners: z.strictObject({

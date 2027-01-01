@@ -1,5 +1,6 @@
 import { audit, auditRefusal, type EventType } from "./audit.ts";
 import { enqueue, requeueFailed } from "./outbox.ts";
+import { readLoaded } from "./restored.ts";
 import {
   after,
   type Context,
@@ -236,12 +237,20 @@ export async function recoverOwner(
  */
 export async function distrustRestored(
   context: Context,
+  /** For the load with this mark only, and only once. */
+  load?: string,
 ): Promise<{ count: number; suspendedOwners: string[] }> {
   const { sql, runtime } = context;
   const event = { type: "installation.restored", actor: { kind: "operator" } } as const;
   return auditRefusal(context, event, () =>
     sql.begin(async (tx) => {
       await lockAdministration(tx);
+      if (load !== undefined) {
+        const loaded = await readLoaded(tx);
+        if (loaded.iam !== load || loaded.hydra !== load) throw new Refused("stale_version");
+        // Its answer was lost. Whoever has recovered since keeps their keys.
+        if (loaded.ended) return endedBefore(tx, load);
+      }
       const people = await tx<{ id: string; email: string; suspended_owner: boolean }[]>`
         SELECT id, email, state = 'suspended' AND id IN (SELECT principal_id FROM iam.owners)
           AS suspended_owner FROM iam.principals ORDER BY id FOR NO KEY UPDATE`;
@@ -268,11 +277,25 @@ export async function distrustRestored(
       const count = affected.length;
       const suspended = people.filter((person) => person.suspended_owner);
       const ids = suspended.map(({ id }) => id);
-      const details = { count, ...(ids.length > 0 ? { suspendedOwners: ids } : {}) };
+      const details = {
+        count,
+        ...(load === undefined ? {} : { load }),
+        ...(ids.length > 0 ? { suspendedOwners: ids } : {}),
+      };
       await audit(tx, { at: now, ...event, details });
       return { count, suspendedOwners: suspended.map(({ email }) => email) };
     }),
   );
+}
+
+async function endedBefore(tx: Tx, load: string) {
+  const [event] = await tx<[{ count: number; owners: string[] }]>`
+    SELECT (details->>'count')::int AS count, ARRAY(SELECT p.email FROM iam.principals p
+        WHERE p.id::text IN (SELECT jsonb_array_elements_text(coalesce(e.details->'suspendedOwners', '[]'))))
+      AS owners
+    FROM iam.audit_events e WHERE event_type = 'installation.restored' AND outcome = 'success'
+      AND details->>'load' = ${load}`;
+  return { count: event.count, suspendedOwners: event.owners };
 }
 
 export async function requireActiveOwner(tx: Tx, actorId: string, now: Date): Promise<void> {

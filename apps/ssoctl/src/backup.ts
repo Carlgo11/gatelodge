@@ -10,6 +10,7 @@ import {
   entryOnly,
   get,
   look,
+  pasted,
   pin,
   readInstalled,
   reason,
@@ -178,7 +179,7 @@ export async function create(asked: Target, wanted: string, text?: string): Prom
                 ...why.map((one) => `  ${one}`),
               ]
             : []),
-          `Try it: ssoctl backup verify ${folder}`,
+          `Try it: ssoctl backup verify ${pasted(folder)}`,
           "It holds names, addresses and password hashes. Encrypt it, and keep it where nobody can change it",
           "Keep the folder with your secrets and the one with your settings too. They are not in it",
         ],
@@ -277,9 +278,10 @@ async function trial(folder: string, changed: boolean, made: Manifest): Promise<
     return tried.where === "here"
       ? cannotTell(check, "the disposable database did not work", { details: tried.failed })
       : wrong(check, "it can't be restored", { details: tried.failed });
-  if (tried.migrations !== made.migrations.length)
+  if (!Bun.deepEquals(tried.migrations, made.migrations))
     return wrong(check, "the restored database is not the one the manifest describes");
   return fine(check, "both databases were restored in a disposable one", {
-    unproven: "that you still have hydra-system, your other secrets and your settings",
+    unproven:
+      "that you still have hydra-system, your other secrets and your settings, and that your server knows the language settings of both databases",
   });
 }

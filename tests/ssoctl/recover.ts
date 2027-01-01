@@ -1,6 +1,9 @@
 // U4-1 to U4-6: a backup, a lost database and the guided restore, with PostgreSQL's own programs over a
 // verified connection, and only the rights that the guide names.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmod, symlink } from "node:fs/promises";
+import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { type Cluster, kubectl, must, until } from "../chart/cluster.ts";
 import { check, equal, read, step } from "../chart/steps.ts";
@@ -18,30 +21,46 @@ const signingKeys = (cluster: Cluster) =>
     "hydra",
   );
 
+// It waits for its parts, because PostgreSQL would take one that is left over for a crash of its own.
+const RELAY = `exec 3<>/dev/tcp/127.0.0.1/5432; cat <&3 & cat >&3 <&0 & wait -n; kill $(jobs -p); wait`;
 /**
- * The server's own name and certificate lead through a tunnel to it, as for someone with a VPN. Each
- * program gets a new one, because a tunnel of kubectl ends with the first connection that is reset.
+ * The server's own name and certificate lead through a relay to it, as for someone with a VPN. The
+ * port-forward of kubectl ends with the first connection that is reset, and pg_restore makes several.
  */
 async function connect(cluster: Cluster, tools: Tools) {
-  const { KUBECONFIG } = await accessOf(cluster);
+  const relay = createServer((socket) => {
+    const inPod = [
+      "exec",
+      "-i",
+      "-n",
+      "database",
+      "deployment/postgres",
+      "--",
+      "bash",
+      "-c",
+      RELAY,
+    ];
+    const child = spawn("docker", ["exec", "-i", cluster.name, "kubectl", ...inPod], {
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    socket.pipe(child.stdin);
+    child.stdout.pipe(socket);
+    socket.on("error", () => child.kill());
+    child.stdin.on("error", () => socket.destroy());
+    child.on("exit", () => socket.end());
+  });
+  relay.listen(0, "127.0.0.1");
+  await once(relay, "listening");
+  const { port } = relay.address() as AddressInfo;
   const image = /postgres:\S+@sha256:[0-9a-f]{64}/.exec(await read("deploy/dev/compose.yml"))?.[0];
   const docker = Bun.which("docker") ?? "";
-  const free = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-  const { port } = free;
-  await free.stop(true);
   const user = `${process.getuid?.()}:${process.getgid?.()}`;
-  const said = join(tools.folder, "tunnel");
   for (const name of ["pg_dump", "pg_restore"]) {
     const program = join(tools.bin, name);
     await Bun.write(
       program,
       `#!/bin/sh
-: > ${said}
-KUBECONFIG=${KUBECONFIG} ${tools.bin}/kubectl port-forward -n database deployment/postgres ${port}:5432 > ${said} 2>&1 &
-tunnel=$!
-trap 'kill $tunnel' EXIT
-until /bin/grep -q Forwarding ${said}; do /bin/sleep 0.2; done
-${docker} run --rm --init --network host --add-host ${DATABASE}:127.0.0.1 --user ${user} -v ${tools.folder}:${tools.folder} -w "$PWD" --entrypoint ${name} ${image} "$@"
+exec ${docker} run --rm --init --network host --add-host ${DATABASE}:127.0.0.1 --user ${user} -v ${tools.folder}:${tools.folder} -w "$PWD" --entrypoint ${name} ${image} "$@"
 `,
     );
     await chmod(program, 0o755);
@@ -49,7 +68,8 @@ ${docker} run --rm --init --network host --add-host ${DATABASE}:127.0.0.1 --user
   await symlink(docker, join(tools.bin, "docker"));
   const ca = join(tools.folder, "database-ca.crt");
   await Bun.write(ca, Bun.file(join(cluster.work, "database.pem")));
-  return `host=${DATABASE} port=${port} user=postgres sslmode=verify-full sslrootcert=${ca}`;
+  const server = `host=${DATABASE} port=${port} user=postgres sslmode=verify-full sslrootcert=${ca}`;
+  return { server, close: () => relay.close() };
 }
 
 const writeWiki = (folder: string, more: object = {}) =>
@@ -81,7 +101,7 @@ async function useIt(cluster: Cluster, tools: Tools, folder: string, env: Record
 export async function recover(cluster: Cluster, tools: Tools, folder: string) {
   const env = await accessOf(cluster, "recover");
   await useIt(cluster, tools, folder, env);
-  const server = await connect(cluster, tools);
+  const { server, close } = await connect(cluster, tools);
   const backup = join(tools.folder, "backup");
   const made = await ctl(tools, ["backup", "create", backup, "--server", server, ...PLACE], {
     env,
@@ -103,6 +123,7 @@ export async function recover(cluster: Cluster, tools: Tools, folder: string) {
   await psql(cluster, "DROP DATABASE iam WITH (FORCE);");
   await restoreAll(cluster, tools, folder, backup, server, env);
   check(!(await signingKeys(cluster)).includes(old), "a signing key from the backup is back");
+  close();
 }
 async function removeWiki(
   cluster: Cluster,

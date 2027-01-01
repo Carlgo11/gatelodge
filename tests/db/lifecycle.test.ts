@@ -866,6 +866,7 @@ test("X01 a method that was turned off closes the applications that still accept
 test("the status names no person and counts what waits", async () => {
   const status = await readStatus(db.operator, MIGRATIONS);
   expect(status).toEqual({
+    loaded: { iam: null, hydra: null, ended: false },
     pendingMigrations: 0,
     owners: { active: 1, recovering: 0, bootstrapPending: false },
     deliveries: { waiting: 0, failed: 0, oldestWaitingSince: null },

@@ -1,5 +1,5 @@
 // Stands for kubectl and the cluster behind it. What there is lies in a file, and so does what was asked.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ApplicationAnswer, OwnerPasskeys } from "../../iam/src/operator-answers.ts";
 
@@ -28,6 +28,8 @@ export interface Cluster {
   hydraSystem: string;
   /** Sign-outs that the issuer does not have yet. */
   waiting: number;
+  /** The marks that the last load left, and for which one everything was ended. */
+  ended: string | null;
   pendingMigrations: number;
   activeOwners: number;
   /** What a call says in place of its answer. The first whose words are all in it counts. */
@@ -59,6 +61,7 @@ export const EMPTY: Cluster = {
   replicas: null,
   hydraSystem: "a".repeat(64),
   waiting: 0,
+  ended: null,
   pendingMigrations: 0,
   activeOwners: 2,
   odd: [],
@@ -74,7 +77,11 @@ const print = (value: unknown) => console.log(JSON.stringify(value));
 const digestOf = ({ applications }: Cluster) =>
   new Bun.CryptoHasher("sha256").update(JSON.stringify(applications)).digest("hex");
 /** One command inside a pod. */
-function inPod(state: Cluster, save: () => void, command: string[]) {
+function inPod(folder: string, state: Cluster, save: () => void, command: string[]) {
+  const markOf = (database: string) => {
+    const path = join(folder, `mark-${database}`);
+    return existsSync(path) ? readFileSync(path, "utf8").trim() : null;
+  };
   const [name = "", id = ""] = command;
   if (state.forbidden.includes(name))
     refuse(`Error from server (Forbidden): pods "x" is forbidden: User "a" cannot create it`);
@@ -93,6 +100,11 @@ function inPod(state: Cluster, save: () => void, command: string[]) {
     answer("done", {
       applications: state.applications,
       status: {
+        loaded: {
+          iam: markOf("iam"),
+          hydra: markOf("hydra"),
+          ended: state.ended !== null && state.ended === markOf("iam"),
+        },
         pendingMigrations: state.pendingMigrations,
         owners: { active: state.activeOwners, recovering: 0, bootstrapPending: false },
         deliveries: { waiting: state.waiting, failed: state.failed, oldestWaitingSince: null },
@@ -115,6 +127,10 @@ function inPod(state: Cluster, save: () => void, command: string[]) {
     answer("done", { applications: state.applications });
   } else if (name === "distrust-restored") {
     if (id !== "--confirm=id.example.test") return answer("refused", { message: "Another host" });
+    const load = command.find((one) => one.startsWith("--load="))?.slice("--load=".length) ?? null;
+    if (load === null || load !== markOf("iam") || load !== markOf("hydra"))
+      return answer("refused", { message: "It is not as it was shown any more" });
+    state.ended = load;
     state.activeOwners = 0;
     answer("done", { restored: { people: 3, suspendedOwners: ["canary@example.test"] } });
   } else if (name === "retry-revocations") {
@@ -203,7 +219,7 @@ function main(folder: string, args: string[], quiet = false) {
     const at = (part: string) => command.findIndex((one) => one.endsWith(part));
     if (args.includes("hydra")) return hydra(state, save, command.slice(1));
     if (at("ssoctl/src/main.ts") >= 0) return console.log(state.image);
-    return inPod(state, save, command.slice(at("operator.ts") + 1));
+    return inPod(folder, state, save, command.slice(at("operator.ts") + 1));
   }
   if (verb === "logs") {
     const container = args[args.indexOf("-c") + 1];

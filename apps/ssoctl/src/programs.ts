@@ -2,7 +2,7 @@
 import { isAbsolute } from "node:path";
 import { EXIT, quoted, Stop } from "./terminal.ts";
 
-export type Program = "kubectl" | "helm" | "docker" | "pg_dump" | "pg_restore";
+export type Program = "kubectl" | "helm" | "docker" | "pg_dump" | "pg_restore" | "psql";
 export interface Ran {
   code: number;
   stdout: string;

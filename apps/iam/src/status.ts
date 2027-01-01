@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import type { OperatorAnswer } from "./operator-answers.ts";
+import { readLoaded } from "./restored.ts";
 import type { Context } from "./runtime.ts";
 
 type Status = NonNullable<Extract<OperatorAnswer, { result: "done" | "nothing" }>["status"]>;
@@ -28,6 +29,7 @@ export async function readStatus({ sql, runtime }: Context, migrations: string):
     FROM iam.outbox WHERE delivered_at IS NULL
       AND (failed_at IS NOT NULL OR due_at <= ${now} OR attempts > 0)`;
   return {
+    loaded: await readLoaded(sql),
     pendingMigrations: names.filter((name) => !made.has(name)).length,
     owners: { ...owners, bootstrapPending: installation?.state === "pending" },
     deliveries: {

@@ -18,6 +18,7 @@ import {
   kubectl,
   list,
   parsed,
+  pasted,
   pin,
   readInstalled,
   reason,
@@ -29,7 +30,7 @@ import { replaceFile } from "./files.ts";
 import type { Outcome } from "./findings.ts";
 import { deployment, issuerClients, pod } from "./objects.ts";
 import { withOperator } from "./operator-job.ts";
-import { DATABASES, dumpOf, load, type Server, serverOf } from "./postgres.ts";
+import { DATABASES, dumpOf, load, mark, requireReady, type Server, serverOf } from "./postgres.ts";
 import { type Guard, guarded, need } from "./programs.ts";
 import { PORTAL } from "./secrets.ts";
 import { ask, EXIT, quoted, requirePerson, Stop, say, tell } from "./terminal.ts";
@@ -67,6 +68,8 @@ const progress = z.strictObject({
     release: z.string(),
   }),
   done: z.array(z.enum(STAGES)),
+  /** The mark that the load left in both databases. */
+  load: z.uuid().optional(),
   finishedAt: z.iso.datetime().optional(),
 });
 type Progress = z.infer<typeof progress>;
@@ -74,13 +77,13 @@ type Progress = z.infer<typeof progress>;
 /** What anyone could reach, or what changes the database by itself. */
 const STOPPED: Component[] = ["edge", "iam", "worker", "hydra"];
 const WAIT_SECONDS = 120;
-const CLOSED = "Nobody can sign in meanwhile, and nothing of the backup can be used";
+const STAY_STOPPED = "Until stage 7, upgrade only with --set stopped=true";
 
 interface Doing {
   target: Target;
   backup: Backup;
   server: () => Server;
-  again: string;
+  state: Progress;
 }
 const isYes = (answer: string | null) => /^y(es)?$/i.test(answer?.trim() ?? "");
 const question = (text: string) =>
@@ -117,28 +120,33 @@ export async function restore(
   const state = await readProgress(backup, target);
   const isLoaded = state.done.includes("load");
   const again = commands(target).ssoctl(
-    `restore ${JSON.stringify(backup.folder)}${isLoaded ? "" : ' --server "..."'}`,
+    `restore ${pasted(backup.folder)}${isLoaded ? "" : ' --server "..."'}`,
   );
-  const doing: Doing = { target, backup, again, server: () => serverOf(text) };
+  const doing: Doing = { target, backup, server: () => serverOf(text), state };
   tell(describe(target));
   await requireSupported(doing);
-  if (!isLoaded) await confirmLoss(doing);
+  // Now, and not when everything is stopped, it has to show whether it can be kept.
+  await writeProgress(backup, state);
+  if (isLoaded) say(`Done before: ${state.done.map((stage) => TITLES[stage]).join(". ")}`);
+  else await confirmLoss(doing);
   for (const stage of STAGES) {
     if (state.done.includes(stage)) continue;
     say(`${STAGES.indexOf(stage) + 1} of ${STAGES.length}: ${TITLES[stage]}`);
     try {
       await RUN[stage](doing);
+      state.done.push(stage);
+      await writeProgress(backup, state);
     } catch (error) {
-      if (!(error instanceof Stop)) throw error;
-      const over = STAGES.indexOf(stage) > STAGES.indexOf("start");
-      throw new Stop(error.exit, [
-        ...error.lines,
-        over ? "The installation runs. The restore is not finished" : `Not finished. ${CLOSED}`,
+      const [exit, lines] =
+        error instanceof Stop
+          ? [error.exit, error.lines]
+          : [EXIT.wrong, [(error as Error).message.split("\n")[0] ?? "Failed"]];
+      throw new Stop(exit, [
+        ...lines,
+        `The restore is not finished. ${await whoGetsIn(doing)}`,
         `Go on with: ${again}`,
       ]);
     }
-    state.done.push(stage);
-    await writeProgress(backup, state);
   }
   await writeProgress(backup, { ...state, finishedAt: new Date().toISOString() });
   return {
@@ -157,6 +165,30 @@ export async function restore(
   };
 }
 
+/** After a failure. What came back must not stay within reach. */
+async function whoGetsIn({ target, state }: Doing): Promise<string> {
+  const look = () => stillThere(target, ["edge", "iam"]).catch(() => null);
+  const there = await look();
+  if (there === null)
+    return `It is not known whether people can reach the service. Look with: ${commands(target).kubectl("get", "pods")}`;
+  if (there.length === 0) return "Nobody can sign in meanwhile";
+  if (state.done.includes("distrust"))
+    return "The service runs, or is starting. What came back with the backup was ended";
+  if (!state.done.includes("stop")) return "People may still reach the service as it was";
+  await scale(target, STOPPED, 0).catch(() => null);
+  for (let attempt = 0; attempt < 30 && (await look())?.length !== 0; attempt++)
+    await Bun.sleep(1000);
+  return (await look())?.length === 0
+    ? "The service ran with what came back, and was stopped again"
+    : `People may reach the service with what came back. Stop it now: ${stopping(target, STOPPED)}`;
+}
+const stopping = (target: Target, which: Component[]) =>
+  commands(target).kubectl(
+    "scale",
+    ...which.map((one) => `deployment/${target.release}-${one}`),
+    "--replicas=0",
+  );
+
 async function readProgress(backup: Backup, { context, namespace, release }: Target) {
   const path = join(backup.folder, PROGRESS);
   const place = { ...(context === undefined ? {} : { context }), namespace, release };
@@ -171,6 +203,8 @@ async function readProgress(backup: Backup, { context, namespace, release }: Tar
   } catch {
     throw new Stop(EXIT.wrong, [`${path} can't be read. Delete it to begin again`]);
   }
+  // Until something is replaced, everything may have been started again on purpose.
+  if (!found.done.includes("load")) return fresh;
   const anew = `To begin again, delete ${path}`;
   if (found.backup !== backup.id)
     throw new Stop(EXIT.wrong, [`${path} is about another backup. ${anew}`]);
@@ -213,19 +247,28 @@ async function requireSupported({ target, backup }: Doing, isInstalled = false):
 
 async function confirmLoss(doing: Doing): Promise<void> {
   const { backup } = doing;
-  const { host } = doing.server();
-  need("pg_restore");
+  const server = doing.server();
+  for (const program of ["pg_restore", "psql"] as const) need(program);
   const changed = await changedFiles(backup);
   if (changed.length > 0) throw new Stop(EXIT.wrong, [...changed, "Nothing was changed"]);
+  await requireReady(server, dumpOf(backup.folder, "iam"));
+  const installed = await readInstalled(doing.target);
+  const used =
+    "found" in installed ? installedDatabase.safeParse(installed.found.iam.database).data : null;
+  const theirs = used && `${used.host}:${used.port}`;
+  if (theirs && theirs !== `${server.host}:${server.port}`)
+    say(`Careful: the installation uses ${theirs}. Go on only if ${server.name} leads there`);
   say(
-    `This replaces the databases iam and hydra on ${host} with those of ${backup.manifest.madeAt}`,
+    `This replaces the databases iam and hydra on ${server.name} with those of ${backup.manifest.madeAt}`,
   );
   say("Everyone is signed out and needs a new invitation. Whatever happened since is lost");
   say("If Argo CD, Flux or anything else applies the chart by itself, pause it first");
-  const answer = await question(`Type ${host} to do this:`);
-  if (answer?.trim() !== host) throw new Stop(EXIT.wrong, ["Not confirmed. Nothing was changed"]);
+  const answer = await question(`Type ${server.name} to do this:`);
+  if (answer?.trim() !== server.name)
+    throw new Stop(EXIT.wrong, ["Not confirmed. Nothing was changed"]);
 }
 
+const installedDatabase = z.object({ host: z.string(), port: z.number() });
 const deploymentsOf = async (target: Target) => {
   const seen = await list(target, "deployments", labelsOf(target), deployment);
   if ("denied" in seen) throw new Stop(EXIT.cannotTell, [seen.denied]);
@@ -246,7 +289,7 @@ async function requireStopped(target: Target, which: Component[] = STOPPED): Pro
     throw new Stop(EXIT.wrong, [
       `Something started it again: ${there.join(", ")}`,
       "Pause Argo CD, Flux or whatever applies the chart by itself",
-      `Then stop it: ${commands(target).kubectl("scale", ...which.map((one) => `deployment/${target.release}-${one}`), "--replicas=0")}`,
+      `Then stop it: ${stopping(target, which)}`,
     ]);
 }
 async function scale(target: Target, which: Component[], replicas: number): Promise<void> {
@@ -295,10 +338,31 @@ const person = async (lines: string[], text: string) => {
 const UPGRADE = "with the files of last time, in the order that ssoctl config validate prints";
 const upgrade = ({ target }: Doing, ...more: string[]) =>
   [
-    `  helm upgrade --install ${target.release} CHART -n ${target.namespace} -f FILE...`,
+    `  ${commands(target).helm("upgrade", "--install", target.release)}`,
+    "CHART -f FILE...",
     ...more,
     "--wait",
   ].join(" ");
+
+/** The installation uses the two databases of this load. Another restore, or another server, shows here. */
+async function requireOurs({ target, state }: Doing) {
+  const { status } = await withOperator(target, "read", ({ read }) => read("status"));
+  if (!status) throw new Stop(EXIT.cannotTell, ["The operator did not say what it sees"]);
+  const { iam, hydra } = status.loaded;
+  if (state.load === undefined || iam !== state.load || hydra !== state.load)
+    throw new Stop(EXIT.wrong, [
+      "The installation does not use the databases that this restore loaded. Either --server was another one, or something was restored after it",
+      "Do not start it. Begin again with the backup and the server you want: delete restore.json in its folder",
+    ]);
+  return status;
+}
+async function requireEnded(doing: Doing): Promise<void> {
+  if (!(await requireOurs(doing)).loaded.ended)
+    throw new Stop(EXIT.wrong, [
+      "The database does not say that what came back was ended",
+      "Begin again: delete restore.json in the folder of the backup",
+    ]);
+}
 
 const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
   stop: ({ target }) =>
@@ -310,8 +374,9 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
       }, goOn);
       if (left) throw new Stop(EXIT.wrong, [`Still there after ${WAIT_SECONDS} seconds: ${left}`]);
     }),
-  load: async ({ target, backup, server }) => {
+  load: async ({ target, backup, server, state }) => {
     const to = server();
+    const id = crypto.randomUUID();
     await requireStopped(target);
     const half =
       "The databases may be half replaced. The next attempt replaces both from the start";
@@ -332,7 +397,15 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
               : []),
             half,
           ]);
+        const marked = await mark(to, database, id);
+        goOn();
+        if (marked.code !== 0)
+          throw new Stop(EXIT.wrong, [
+            `The database ${database} was replaced, but could not be marked:`,
+            ...quoted(marked.stderr),
+          ]);
       }
+      state.load = id;
     });
   },
   migrate: async (doing) => {
@@ -348,14 +421,14 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
     );
     await requireSupported(doing, true);
     await requireStopped(target);
-    const { status } = await withOperator(target, "read", ({ read }) => read("status"));
-    if (!status) throw new Stop(EXIT.cannotTell, ["The operator did not say what was migrated"]);
+    const status = await requireOurs(doing);
     if (status.pendingMigrations > 0)
       throw new Stop(EXIT.wrong, [
         `The database still lacks ${status.pendingMigrations} migrations, so the upgrade did not go through`,
       ]);
   },
-  distrust: async ({ target }) => {
+  distrust: async (doing) => {
+    const { target, state } = doing;
     await requireStopped(target);
     const installed = await readInstalled(target);
     const origin = "found" in installed ? String(installed.found.iam.loginOrigin) : "";
@@ -363,7 +436,7 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
       throw new Stop(EXIT.cannotTell, ["The installed settings do not say the login host"]);
     const { restored } = await withOperator(target, "change", ({ change }) =>
       change(
-        ["distrust-restored", `--confirm=${new URL(origin).host}`],
+        ["distrust-restored", `--confirm=${new URL(origin).host}`, `--load=${state.load}`],
         ["It can be repeated without harm"],
       ),
     );
@@ -372,7 +445,10 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
     for (const email of restored.suspendedOwners)
       say(`This owner was suspended. Recovering them ends that: ${email}`);
   },
-  applications: async ({ target }) => {
+  applications: async (doing) => {
+    const { target } = doing;
+    await requireStopped(target);
+    await requireEnded(doing);
     const look = () =>
       withOperator(target, "read", async (operator) => {
         const { applications } = await planOf(operator);
@@ -387,15 +463,18 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
         "The backup may have one open that you had closed, or the other way round. In another terminal:",
         `  ${ssoctl("app apply")}  registers what the backup lacks`,
         `  ${ssoctl("app enable CLIENT_ID")}  or disable, for each that should be otherwise`,
+        STAY_STOPPED,
       ],
       "Is every application as it should be now?",
     );
     const { left } = await look();
-    if (left.length > 0) throw new Stop(EXIT.wrong, ["This is not as the settings say:", ...left]);
+    if (left.length > 0)
+      throw new Stop(EXIT.wrong, ["This is not as the settings say:", ...left, STAY_STOPPED]);
   },
   issuer: async (doing) => {
     const { target } = doing;
     await requireStopped(target, ["edge", "iam"]);
+    await requireEnded(doing);
     await working("The issuer may run already. Nobody can reach it", async (goOn) => {
       await scale(target, ["hydra", "worker"], 1);
       const waits = await until(() => readyOr(target, ["hydra", "worker"]), goOn);
@@ -410,7 +489,11 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
         const { status } = await read("status");
         if (!status) return "The operator said nothing about sign-outs";
         const { waiting, failed } = status.deliveries;
-        return waiting + failed === 0 ? null : `${waiting} sign-outs wait, and ${failed} failed`;
+        if (failed > 0)
+          throw new Stop(EXIT.wrong, [
+            `${failed} sign-outs were given up. Send them again: ${commands(target).ssoctl("retry-revocations")}`,
+          ]);
+        return waiting === 0 ? null : `${waiting} sign-outs still wait`;
       }, goOn);
       if (waits) throw new Stop(EXIT.wrong, [waits, "Read the worker's log"]);
     });
@@ -418,10 +501,12 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
     const left = await withOperator(target, "read", async (operator) =>
       unfinished(operator, (await planOf(operator)).applications),
     );
-    if (left.length > 0) throw new Stop(EXIT.wrong, ["Something is left to do:", ...left]);
+    if (left.length > 0)
+      throw new Stop(EXIT.wrong, ["Something is left to do:", ...left, STAY_STOPPED]);
   },
   start: async (doing) => {
     const { target } = doing;
+    await requireEnded(doing);
     await person(
       [
         `In another terminal, run the same without stopped=true, ${UPGRADE}:`,
@@ -436,7 +521,9 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
         throw new Stop(EXIT.wrong, [waits, `See "${commands(target).ssoctl("diagnose")}"`]);
     });
   },
-  owner: async ({ target }) => {
+  owner: async (doing) => {
+    const { target } = doing;
+    await requireEnded(doing);
     await person(
       [
         `In another terminal: ${commands(target).ssoctl("owner recover")}`,
@@ -472,13 +559,15 @@ async function requireKnownClients(target: Target): Promise<void> {
     .filter((id) => id !== PORTAL)
     .flatMap((id) => {
       if (!wanted.has(id))
-        return [
-          `${id} has no file. Put it back, or give it one with state: removed, and upgrade with stopped=true`,
-        ];
+        return [`${id} has no file. Put it back, or give it one with state: removed, and upgrade`];
       return wanted.get(id) === "removed"
         ? [`${id} was removed since the backup: ${ssoctl(`app remove ${id}`)}`]
         : [];
     });
   if (left.length > 0)
-    throw new Stop(EXIT.wrong, ["The issuer has applications that should be gone:", ...left]);
+    throw new Stop(EXIT.wrong, [
+      "The issuer has applications that should be gone:",
+      ...left,
+      STAY_STOPPED,
+    ]);
 }

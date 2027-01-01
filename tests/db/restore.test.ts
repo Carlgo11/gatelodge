@@ -9,6 +9,7 @@ import {
 } from "../../apps/iam/src/enrollment.ts";
 import { finishEnrollment } from "../../apps/iam/src/passkeys.ts";
 import { signInWithPassword } from "../../apps/iam/src/passwords.ts";
+import { readLoaded } from "../../apps/iam/src/restored.ts";
 import { resolveSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { SoftAuthenticator, LOGIN_SITE as site } from "./authenticator.ts";
 import { freshDatabase, outcome } from "./database.ts";
@@ -162,4 +163,43 @@ test("R01 the login service cannot do this, and an empty database has nothing to
   expect(await outcome(db.operator.sql`SELECT password_hash FROM iam.password_secrets`)).toContain(
     "permission denied",
   );
+});
+
+test("U4-3 what one load brought back is ended once, and only in the databases of that load", async () => {
+  const w = await world(db);
+  const other = await anotherOwner(db, w.boss.id);
+  await takeOutOfService(db.runtime, w.boss.id, other.id, "suspended");
+  const load = crypto.randomUUID();
+  const mark = async (database: string, id: string, oid?: number) => {
+    const [now] = await db.root`SELECT oid::text FROM pg_database WHERE datname = ${database}`;
+    await db.root.unsafe(
+      `COMMENT ON DATABASE ${database} IS 'gatelodge restore ${id} ${oid ?? now.oid}'`,
+    );
+  };
+  const [{ name }] = await db.root`SELECT current_database() AS name`;
+  const distrust = () => outcome(distrustRestored(db.operator, load));
+  try {
+    expect(await distrust()).toBe("stale_version");
+    await mark(name, load);
+    await mark("hydra", crypto.randomUUID());
+    expect(await distrust(), "the issuer's database is from another load").toBe("stale_version");
+    await mark("hydra", load);
+    await mark(name, load, 1);
+    expect(await distrust(), "a mark that came along in a dump").toBe("stale_version");
+    expect(await db.count("credentials", "revoked_at IS NULL")).toBeGreaterThan(0);
+
+    await mark(name, load);
+    expect(await readLoaded(db.operator.sql)).toEqual({ iam: load, hydra: load, ended: false });
+    const first = await distrustRestored(db.operator, load);
+    expect(first.suspendedOwners).toHaveLength(1);
+    expect(await readLoaded(db.operator.sql)).toEqual({ iam: load, hydra: load, ended: true });
+    const code = await recoverOwner(db.operator, "owner@example.test", "Restored from a backup");
+    const { session } = await redeem(db.runtime, code.secret);
+    await people(db).enroll(session, new SoftAuthenticator());
+    // Its answer was lost, so it is run again. Whoever has recovered meanwhile keeps their key.
+    expect(await distrustRestored(db.operator, load)).toEqual(first);
+    expect(await db.count("credentials", "revoked_at IS NULL")).toBe(1);
+  } finally {
+    await db.root.unsafe("COMMENT ON DATABASE hydra IS NULL");
+  }
 });

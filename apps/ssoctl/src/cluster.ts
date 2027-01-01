@@ -31,7 +31,7 @@ export const kubectl = (
 ): Promise<Ran> => run("kubectl", [...targetArguments(target), ...args], input, seconds);
 
 /** For a shell of the reader. */
-const pasted = (word: string) =>
+export const pasted = (word: string) =>
   /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 /** The one way to print a command: with the cluster and namespace it is about, and ready to paste. */
 export function commands(target: Target) {
@@ -40,6 +40,14 @@ export function commands(target: Target) {
   const line = (...words: string[]) => words.map(pasted).join(" ");
   return {
     kubectl: (...args: string[]) => line("kubectl", ...place, ...args),
+    helm: (...args: string[]) =>
+      line(
+        "helm",
+        ...(context === undefined ? [] : [`--kube-context=${context}`]),
+        "-n",
+        namespace,
+        ...args,
+      ),
     /** Its words are fixed ones and client IDs, which need no quotes. */
     ssoctl: (command: string) =>
       `ssoctl ${command} ${line(...place, ...(release === "gatelodge" ? [] : [`--release=${release}`]))}`,
