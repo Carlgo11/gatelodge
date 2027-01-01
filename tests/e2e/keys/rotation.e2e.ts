@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { enroll, redeem } from "../enroll.ts";
+import { enroll, finish, redeem } from "../enroll.ts";
 import { operator } from "../operator.ts";
 import { ADMIN, DEMO, ID, newcomer, passkey, steward } from "../sso/helpers.ts";
 
@@ -81,15 +81,9 @@ test("R02 sessions survive a rotation, and an owner recovers without the issuer"
   await passkey(page).click();
   await expect(page.getByRole("status")).toContainText("couldn't be verified");
   await redeem(page, code);
-  for (const [name, left] of [
-    ["New laptop", "2 passkeys left to add."],
-    ["New spare", "1 passkey left to add."],
-  ] as const) {
-    await expect(page.locator("#needed")).toHaveText(left);
-    await me.keys.use(name);
-    await enroll(page, name);
-  }
-  await expect(page).toHaveURL(`${ID}/login`);
+  await me.keys.use("New laptop");
+  await enroll(page, "New laptop");
+  await finish(page);
   await passkey(page).click();
   await expect(page.getByRole("heading", { name: "My apps" })).toBeVisible();
   // The portal signs in through the issuer, so it stays closed until that is back.

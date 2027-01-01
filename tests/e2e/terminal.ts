@@ -18,7 +18,7 @@ export async function inTerminal(
         data(terminal, bytes) {
           screen += new TextDecoder().decode(bytes);
           const questions =
-            screen.match(/(name|address|log|keys|application|this): ?/g)?.length ?? 0;
+            screen.match(/(name|address|log|keys|application|this): ?|\[y\/N\] ?/g)?.length ?? 0;
           while (asked < Math.min(questions, answers.length))
             terminal.write(`${answers[asked++]}\n`);
         },

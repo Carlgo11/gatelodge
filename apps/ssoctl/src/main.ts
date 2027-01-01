@@ -8,7 +8,7 @@ import { show, showInstalled, validate } from "./config.ts";
 import { diagnose } from "./diagnose.ts";
 import type { Outcome } from "./findings.ts";
 import { init } from "./init.ts";
-import { owner } from "./owner.ts";
+import { owner, ownerPasskeys } from "./owner.ts";
 import * as policy from "./policy.ts";
 import { askPolicies } from "./policy-ask.ts";
 import { preflight } from "./preflight.ts";
@@ -172,6 +172,13 @@ const COMMANDS: Record<string, Command> = {
     arguments: [0, 0],
     options: CLUSTER,
     run: (given) => owner("recover", targetOf(given)),
+  },
+  "owner passkeys": {
+    takes: "[NUMBER]",
+    about: "show how many passkeys an owner needs, or change it. From 1 to 5",
+    arguments: [0, 1],
+    options: CLUSTER,
+    run: (given, [number]) => ownerPasskeys(targetOf(given), number),
   },
   "app plan": {
     takes: "",

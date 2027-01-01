@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { enroll as addPasskey, redeem } from "../enroll.ts";
+import { enroll as addPasskey, finish, redeem } from "../enroll.ts";
 import { operator } from "../operator.ts";
 import { ADMIN, DEMO, enroll, ID, newcomer, passkey, steward } from "../sso/helpers.ts";
 
@@ -61,15 +61,9 @@ test("R01 after a restore old access stays dead, and people come back one by one
 
   const code = await operator("recover", `${boss.username}@example.test`);
   await redeem(page, code);
-  for (const [name, left] of [
-    ["New laptop", "2 passkeys left to add."],
-    ["New spare", "1 passkey left to add."],
-  ] as const) {
-    await expect(page.locator("#needed")).toHaveText(left);
-    await boss.keys.use(name);
-    await addPasskey(page, name);
-  }
-  await expect(page).toHaveURL(`${ID}/login`);
+  await boss.keys.use("New laptop");
+  await addPasskey(page, "New laptop");
+  await finish(page);
   await page.goto(ADMIN);
   await passkey(page).click();
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();

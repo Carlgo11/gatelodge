@@ -42,9 +42,7 @@ test("U1-9 the owner, the portal, a guest of the demo, and access taken away", a
   await useCode(page, readFileSync("/exchange/owner", "utf8"));
   await mine.use("laptop");
   await addPasskey(page, "Laptop");
-  await expect(page.locator("#needed")).toHaveText("1 passkey left to add.");
-  await mine.use("spare");
-  await addPasskey(page, "Spare");
+  await page.getByRole("button", { name: "Finish with one passkey" }).click();
   await expect(page).toHaveURL(`${ID}/login`);
   step("owner enrolled");
 

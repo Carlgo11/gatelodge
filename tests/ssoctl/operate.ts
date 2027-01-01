@@ -136,8 +136,29 @@ async function owners({ cluster, tools, change }: Doing) {
   const recovered = await recover.ended();
   equal(recovered.code, 0, recovered.screen);
   check(codeFrom(recovered.screen.replaceAll("\r", "")) !== code, "the same code again");
+
+  const needed = () => inDatabase(cluster, "SELECT owner_passkeys FROM iam.installation");
+  const passkeys = (...args: string[]) => ["owner", "passkeys", ...args, ...PLACE];
+  const read = await ctl(tools, passkeys(), { env: change });
+  check(read.code === 0 && /^An owner needs 1 passkey$/m.test(read.out), read.out + read.err);
+  equal((await ctl(tools, passkeys("2"), { env: change })).code, 2, "without a terminal");
+  for (const [said, exit, after] of [
+    ["n\n", 1, "1"],
+    ["y\n", 0, "2"],
+  ] as const) {
+    const raise = inTerminal(tools, passkeys("2"), change);
+    await raise.see(/y\/N/);
+    raise.type(said);
+    const raised = await raise.ended();
+    check(/needs 1 passkey now, and 2 after this/.test(raised.screen), raised.screen);
+    equal([raised.code, await needed()], [exit, after], raised.screen);
+  }
+  const audited = `SELECT details->>'from', details->>'to', actor_kind FROM iam.audit_events
+    WHERE event_type = 'owner.passkeys_changed'`;
+  equal(await inDatabase(cluster, audited), "1|2|operator", "the audit log");
   await noJob(cluster, "the owner commands");
   step("another owner is added and recovered, and only with the address typed twice");
+  step("W2-3 how many passkeys an owner needs is shown, and changed after a yes");
 }
 
 /**

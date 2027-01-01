@@ -21,15 +21,43 @@ const application = z.strictObject({
 });
 export type ApplicationAnswer = z.infer<typeof application>;
 
+/** The database has the same limits. */
+export const OWNER_PASSKEYS = { least: 1, most: 5 } as const;
+/** Null if an owner can't need that many. */
+export const readOwnerPasskeys = (text: string): number | null =>
+  /^[1-5]$/.test(text) ? Number(text) : null;
 const ownerPasskeys = z.strictObject({
   /** How many passkeys an owner needs. */
-  needed: z.int().min(1).max(5),
+  needed: z.int().min(OWNER_PASSKEYS.least).max(OWNER_PASSKEYS.most),
   /** Owners who are set up and not suspended. */
   active: z.int().nonnegative(),
   /** How many of those have fewer than 1, 2, 3, 4 and 5. */
-  fewer: z.array(z.int().nonnegative()).length(5),
+  fewer: z.array(z.int().nonnegative()).length(OWNER_PASSKEYS.most),
 });
 export type OwnerPasskeys = z.infer<typeof ownerPasskeys>;
+const passkeys = (number: number) => `${number} passkey${number === 1 ? "" : "s"}`;
+export const needsPasskeys = (number: number) => `An owner needs ${passkeys(number)}`;
+/** What is now, or what a change would mean. */
+export function describeOwnerPasskeys(
+  { needed, active, fewer }: OwnerPasskeys,
+  wanted = needed,
+): string[] {
+  const below = fewer[wanted - 1] ?? 0;
+  return [
+    wanted === needed
+      ? needsPasskeys(needed)
+      : `${needsPasskeys(needed)} now, and ${wanted} after this`,
+    `${below} of ${active} active owner${active === 1 ? "" : "s"} ${below === 1 ? "has" : "have"} fewer than that`,
+    ...(below > 0
+      ? [
+          "They can still sign in. Until they have enough, they can't remove a passkey, and don't count as an owner who is ready",
+        ]
+      : []),
+    ...(below > 0 && below === active
+      ? ["No owner can suspend or remove another before one of them has enough"]
+      : []),
+  ];
+}
 
 const answered = { version: z.literal(1), command: z.string() };
 /**

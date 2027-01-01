@@ -33,6 +33,72 @@ test("U2-10 the owner commands start nothing without a terminal", async () => {
   expect(await cluster.calls()).toEqual([]);
 });
 
+test("W2-3 how many passkeys an owner needs is read without the operator's name or a terminal", async () => {
+  const job = { metadata: { name: "sso-operator", uid: "9" } };
+  const cluster = await standIn({ job });
+  const { code, out } = await cluster.ctl("owner", "passkeys");
+  expect([code, out]).toEqual([
+    0,
+    "An owner needs 1 passkey\n0 of 2 active owners have fewer than that\n",
+  ]);
+  expect(await cluster.commands()).toContain("owner-passkeys --json");
+  expect((await cluster.state()).job).toEqual(job);
+});
+
+test("W2-3 that number is changed only by a person who saw what it means", async () => {
+  const cluster = await standIn();
+  for (const args of [["2"], ["2", "--yes"], ["2", "--json"], ["--json"], ["1", "2"]])
+    expect((await cluster.ctl("owner", "passkeys", ...args)).code, args.join(" ")).toBe(2);
+  for (const wrong of ["0", "6", "-1", "1.5", "two", "", "02"]) {
+    const { code, err } = await cluster.ctl("owner", "passkeys", "--", wrong);
+    expect([code, /from 1 to 5/.test(err)], wrong).toEqual([2, true]);
+  }
+  expect(await cluster.calls()).toEqual([]);
+
+  for (const [answer, code] of [
+    ["\n", 1],
+    ["\x04", 1],
+    [CTRL_C, 130],
+  ] as const) {
+    const ran = await cluster.type(["owner", "passkeys", "2"], [[/y\/N/, answer]]);
+    expect(ran.code, ran.screen).toBe(code);
+    expect(ran.screen).toMatch(
+      /needs 1 passkey now, and 2 after this[\s\S]*1 of 2 active owners has fewer than that[\s\S]*can still sign in[\s\S]*Nothing was changed/,
+    );
+  }
+  expect((await cluster.state()).owners.needed).toBe(1);
+  const yes = await cluster.type(["owner", "passkeys", "2"], [[/y\/N/, "y\n"]]);
+  expect([yes.code, /Done. An owner needs 2 passkeys/.test(yes.screen)], yes.screen).toEqual([
+    0,
+    true,
+  ]);
+  const again = await cluster.type(["owner", "passkeys", "2"]);
+  expect([again.code, /Nothing to do/.test(again.screen)], again.screen).toEqual([0, true]);
+  expect((await cluster.state()).job).toBeNull();
+}, 20_000);
+
+test("W2-3 a change of that number that nobody saw is refused, and a lost one is unknown", async () => {
+  const cluster = await standIn();
+  const late = cluster.type(
+    ["owner", "passkeys", "2"],
+    [
+      [/y\/N/, ""],
+      [
+        async () => {
+          await cluster.change({ owners: { needed: 1, active: 2, fewer: [0, 2, 2, 2, 2] } });
+          return true;
+        },
+        "y\n",
+      ],
+    ],
+  );
+  const { code, screen } = await late;
+  expect([code, /not as it was shown/.test(screen)], screen).toEqual([1, true]);
+  await cluster.change({ broken: { "owner-passkeys": "after" } });
+  const lost = await cluster.ctl("owner", "passkeys");
+  expect(lost.code).toBe(3);
+}, 20_000);
+
 test("U2-1 without a terminal and --yes a change calls nothing at all", async () => {
   const cluster = await standIn({ applications: [WIKI] });
   for (const args of [

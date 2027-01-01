@@ -1,7 +1,7 @@
 // Stands for kubectl and the cluster behind it. What there is lies in a file, and so does what was asked.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ApplicationAnswer } from "../../iam/src/operator-answers.ts";
+import type { ApplicationAnswer, OwnerPasskeys } from "../../iam/src/operator-answers.ts";
 
 export interface Cluster {
   /** The answers that the operator's program gives. */
@@ -9,6 +9,7 @@ export interface Cluster {
   /** What the issuer knows. */
   clients: string[];
   failed: number;
+  owners: OwnerPasskeys;
   chart: string;
   image: string;
   /** The operator's job. */
@@ -39,6 +40,7 @@ export const EMPTY: Cluster = {
   applications: [],
   clients: [],
   failed: 0,
+  owners: { needed: 1, active: 2, fewer: [0, 1, 2, 2, 2] },
   chart: "0.0.0",
   image: "0.0.0",
   job: null,
@@ -83,7 +85,14 @@ function inPod(state: Cluster, save: () => void, command: string[]) {
         deliveries: { waiting: 0, failed: state.failed, oldestWaitingSince: null },
       },
     });
-  else if (name === "apply-applications") {
+  else if (name === "owner-passkeys") {
+    const { owners } = state;
+    if (id.startsWith("--")) return answer("done", { ownerPasskeys: owners });
+    if (command[2] !== `--expect=${owners.needed},${owners.fewer[Number(id) - 1]}`)
+      return answer("refused", { message: "It is not as it was shown any more" });
+    owners.needed = Number(id);
+    answer("done", { ownerPasskeys: owners });
+  } else if (name === "apply-applications") {
     if (command[1] !== `--expect=${digestOf(state)}`)
       return answer("refused", { message: "Something else would change now" });
     for (const each of state.applications) {

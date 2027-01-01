@@ -7,9 +7,14 @@ export async function redeem(page: Page, code: string) {
   await page.getByLabel("Invitation code").fill(code);
   await page.getByRole("button", { name: "Continue" }).click();
 }
+/** Only this activates the account. */
+export async function finish(page: Page) {
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.waitForURL(`${LOGIN}/login`);
+}
 export async function enroll(page: Page, label: string) {
   await page.getByLabel("Name this passkey").fill(label);
-  await page.getByRole("button", { name: "Create passkey" }).click();
+  await page.getByRole("button", { name: /^Create (another )?passkey$/ }).click();
 }
 export const openMenu = (page: Page) => page.locator("summary[aria-label^=Account]").click();
 /** Signs out on one of the person's own pages, and goes back to where they can sign in. */

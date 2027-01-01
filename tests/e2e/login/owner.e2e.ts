@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { enroll, LOGIN, openMenu, redeem, signOut } from "../enroll.ts";
+import { enroll, finish, LOGIN, openMenu, redeem, signOut } from "../enroll.ts";
 import { Keys } from "../keys.ts";
 
 async function signIn(page: Page) {
@@ -26,15 +26,17 @@ test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, bro
   await expect(page).toHaveURL(`${LOGIN}/login`);
 
   await redeem(page, code);
-  await expect(page.locator("#needed")).toHaveText("2 passkeys left to add.");
+  const title = (name: string) => page.getByRole("heading", { level: 1, name });
+  await expect(title("Create your passkey")).toBeVisible();
   await keys.use("laptop");
   await enroll(page, "Laptop");
-  await expect(page.locator("#needed")).toHaveText("1 passkey left to add.");
+  // One is enough, but a spare is offered before anything is finished.
+  await expect(title("Your passkey works")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add a spare (recommended)" })).toBeVisible();
   // The same authenticator cannot count twice.
   await enroll(page, "Laptop again");
   await expect(page.getByRole("status")).not.toBeEmpty();
-  await keys.use("spare");
-  await enroll(page, "Spare");
+  await page.getByRole("button", { name: "Finish with one passkey" }).click();
   await expect(page).toHaveURL(`${LOGIN}/login`);
 
   // The code is spent.
@@ -43,8 +45,8 @@ test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, bro
   await expect(visitor.getByRole("status")).toContainText("can't be used");
 
   await signIn(page);
-  await expect(page.getByText("Spare", { exact: true })).toBeVisible();
-  // The last owner keeps two keys.
+  await expect(page.getByText("You have one passkey.")).toBeVisible();
+  // The only one stays.
   await page.locator("summary", { hasText: "Laptop" }).click();
   await page.getByRole("button", { name: "Remove Laptop" }).click();
   await expect(page.getByRole("status")).toContainText("Add another one first");
@@ -59,7 +61,7 @@ test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, bro
   const added = page.waitForEvent("load");
   await page
     .evaluate(() => {
-      // Verify with the spare, then create on the new key.
+      // Verify with the laptop, then create on the new key.
       const create = navigator.credentials.create.bind(navigator.credentials);
       navigator.credentials.create = async (options) => {
         await (window as unknown as { swap: () => Promise<void> }).swap();
@@ -70,14 +72,20 @@ test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, bro
   await page.exposeFunction("swap", () => keys.use("replacement"));
   await page.getByRole("button", { name: "Add passkey" }).click();
   await added;
-  await expect(page.locator("[data-credential]")).toHaveCount(3);
+  await expect(page.locator("[data-credential]")).toHaveCount(2);
+  await expect(page.getByText("Lost one? Remove it here.")).toBeVisible();
+  await expect(page.getByText("You have one passkey.")).toBeHidden();
   await page.locator("summary", { hasText: "Laptop" }).click();
   await page.locator("input[name=label]:visible").first().fill("Old laptop");
   await page.getByRole("button", { name: "Rename" }).click();
+  await expect(page.locator("summary", { hasText: "Old laptop" })).toBeVisible();
+  // A session ends with the passkey it was opened with, so the new one opens another first.
+  await signOut(page);
+  await keys.use("replacement");
+  await signIn(page);
   await page.locator("summary", { hasText: "Old laptop" }).click();
-  await keys.use("spare");
   await page.getByRole("button", { name: "Remove Old laptop" }).click();
-  await expect(page.locator("[data-credential]")).toHaveCount(2);
+  await expect(page.locator("[data-credential]")).toHaveCount(1);
 
   await signOut(page);
   await keys.use("laptop");
@@ -95,14 +103,18 @@ test("I01 I05 owner bootstrap, key replacement and recovery", async ({ page, bro
   await expect(page.getByRole("status")).toContainText("couldn't be verified");
 
   await redeem(page, readFileSync("/exchange/recovery", "utf8"));
-  await expect(page.locator("#needed")).toHaveText("2 passkeys left to add.");
-  for (const name of ["New laptop", "New spare"]) {
+  // W2-3: the operator asked for two meanwhile.
+  for (const [name, before] of [
+    ["New laptop", "Create your passkeys"],
+    ["New spare", "Add one more passkey"],
+  ] as const) {
+    await expect(title(before)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Finish" })).toBeHidden();
     await keys.use(name);
     await enroll(page, name);
-    if (name === "New laptop")
-      await expect(page.locator("#needed")).toHaveText("1 passkey left to add.");
   }
-  await expect(page).toHaveURL(`${LOGIN}/login`);
+  await expect(title("Your passkeys work")).toBeVisible();
+  await finish(page);
   await signIn(page);
   await expect(page.locator("[data-credential]")).toHaveCount(2);
   expect(violations).toEqual([]);

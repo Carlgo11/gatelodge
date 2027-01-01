@@ -25,11 +25,15 @@ import {
 } from "./lifecycle.ts";
 import {
   type ApplicationAnswer,
+  describeOwnerPasskeys,
+  needsPasskeys,
   type OperatorAnswer,
   OWNER_EXIT,
   operatorAnswer,
+  readOwnerPasskeys,
 } from "./operator-answers.ts";
 import { retryFailedWork } from "./outbox.ts";
+import { ownerPasskeys, requireOwnerPasskeys } from "./owner-passkeys.ts";
 import { defused } from "./plain.ts";
 import { asking, MISTAKES } from "./questions.ts";
 import { applyCatalog, CatalogError } from "./registry.ts";
@@ -79,7 +83,7 @@ const commands: Record<string, (context: Context) => Promise<Issued>> = {
     return recoverOwner(context, email, reason);
   },
 };
-/** Those for other programs too. They take the client ID as an argument, and --json for one answer. */
+/** Those for other programs too. They take what they are about as an argument, and --json for one answer. */
 const ABOUT_APPLICATIONS = {
   "plan-applications": "",
   "apply-applications": "[--expect=DIGEST]",
@@ -87,6 +91,7 @@ const ABOUT_APPLICATIONS = {
   "disable-application": "[ID]",
   "remove-application": "ID --confirm=ID",
   status: "",
+  "owner-passkeys": "[1-5] [--expect=NOW,FEWER]",
 } as const;
 type AboutApplications = keyof typeof ABOUT_APPLICATIONS;
 const isAbout = (name: string): name is AboutApplications =>
@@ -97,11 +102,13 @@ const EXPLANATIONS: Partial<Record<Refused["code"], string>> = {
   conflict: "Someone here has that address. Use another one, or remove that account first.",
   not_found: "Nothing with that name exists.",
   invalid_input: "That input is not valid. Nothing changed.",
+  stale_version: "It is not as it was shown any more. Nothing changed.",
 };
 
 const REGISTER = "register-applications";
 const RETRY = "retry-revocations";
 const RESTORED = "distrust-restored";
+const OWNERS = "owner-passkeys";
 const [name = "", ...rest] = process.argv.slice(2);
 const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
 const { SSO_CONFIG, SSO_OPERATOR_PASSWORD_FILE, SSO_APPLICATIONS } = process.env;
@@ -110,6 +117,7 @@ interface Given {
   id?: string | undefined;
   json: boolean;
   expected?: { openSessions: number; grants: number } | undefined;
+  owners?: { wanted: number; shown?: { needed: number; fewer: number } | undefined } | undefined;
   digest?: string | undefined;
 }
 /** Null if it is not exactly how the command is used. */
@@ -131,13 +139,22 @@ function given(): Given | null {
     const { json, confirm, expect } = values;
     const [id, ...more] = positionals;
     const takesId = name.endsWith("-application");
-    if (more.length > 0 || (id !== undefined && !takesId)) return null;
+    if (more.length > 0 || (id !== undefined && !takesId && name !== OWNERS)) return null;
     // Only a person can be asked for it.
     if (id === undefined && takesId && (json || name === "remove-application")) return null;
     if (name === "remove-application" ? confirm !== id : confirm !== undefined) return null;
     if (name === "apply-applications" && expect !== undefined)
       return /^[0-9a-f]{64}$/.test(expect) ? { json, digest: expect } : null;
     const numbers = expect === undefined ? undefined : /^(\d{1,9}),(\d{1,9})$/.exec(expect);
+    if (name === OWNERS) {
+      const wanted = id === undefined ? undefined : readOwnerPasskeys(id);
+      if (numbers === null || wanted === null) return null;
+      if (wanted === undefined) return numbers ? null : { json };
+      // Without a person to ask, what was shown before has to be given.
+      if (json && !numbers) return null;
+      const shown = numbers && { needed: Number(numbers[1]), fewer: Number(numbers[2]) };
+      return { json, owners: { wanted, shown } };
+    }
     if (numbers === null || (numbers && name !== "enable-application")) return null;
     return {
       id,
@@ -159,16 +176,23 @@ if (!asked || !SSO_CONFIG || !SSO_OPERATOR_PASSWORD_FILE) {
   console.error("Those about applications also need SSO_APPLICATIONS, the reviewed catalog file.");
   process.exit(2);
 }
-// The secret is shown once. A pipe or log file must never receive it.
-if (command && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+// The secret is shown once. A pipe or log file must never receive it. And only a person can be asked.
+if (
+  (command || (asked.owners && !asked.owners.shown)) &&
+  (!process.stdin.isTTY || !process.stdout.isTTY)
+) {
   console.error("Run this in an interactive terminal.");
   process.exit(2);
 }
 const config = await loadConfig(SSO_CONFIG);
 
+/** For a question, the other reason would be wrong: nothing here has a name. */
+const NO_INSTALLATION = "There is no installation yet. Make the first owner first.";
 /** What to tell whoever started this, or null for a failure nobody expected. */
 function explain(error: unknown): string | null {
   if (error instanceof CatalogError) return defused(error.message);
+  if (error instanceof Refused && error.code === "not_found" && name === OWNERS)
+    return NO_INSTALLATION;
   if (error instanceof Refused) return EXPLANATIONS[error.code] ?? `Refused: ${error.code}`;
   if (error instanceof SQL.PostgresError && error.errno === "55P03")
     return "The database is busy. Stop the login service, then run this again.";
@@ -202,8 +226,29 @@ function show(applications: ApplicationAnswer[]) {
       console.log(defused(`  ${refused ? "CANNOT: " : ""}${what}`));
   }
 }
+async function aboutOwners(context: Context, { json, owners }: Given) {
+  const now = await ownerPasskeys(context);
+  if (!owners) {
+    if (json) return answer({ result: "done", ownerPasskeys: now });
+    return console.log(describeOwnerPasskeys(now).join("\n"));
+  }
+  const { wanted } = owners;
+  let { shown } = owners;
+  if (!shown && wanted !== now.needed) {
+    console.log(describeOwnerPasskeys(now, wanted).join("\n"));
+    if (!/^y(es)?$/i.test(ask("Change it? [y/N]"))) {
+      process.exitCode = 1;
+      return console.log("Not confirmed. Nothing changed.");
+    }
+    shown = { needed: now.needed, fewer: now.fewer[wanted - 1] ?? 0 };
+  }
+  begin();
+  const result = await requireOwnerPasskeys(context, wanted, shown);
+  if (json) return answer({ result, ownerPasskeys: await ownerPasskeys(context) });
+  console.log(`${needsPasskeys(wanted)}${result === "nothing" ? " already" : ""}`);
+}
 async function aboutApplications(
-  name: AboutApplications,
+  name: Exclude<AboutApplications, typeof OWNERS>,
   context: Context,
   { id, json, expected, digest: seen }: Given,
 ) {
@@ -285,7 +330,8 @@ try {
       `It works once and expires at ${issued.expiresAt.toISOString()}. It is not shown again.`,
     );
   } else if (isAbout(name)) {
-    await aboutApplications(name, context, asked);
+    if (name === OWNERS) await aboutOwners(context, asked);
+    else await aboutApplications(name, context, asked);
   } else if (name === RETRY) {
     console.log(`Queued again: ${await retryFailedWork(context)}`);
   } else if (name === RESTORED) {

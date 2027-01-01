@@ -1,10 +1,7 @@
 // How many passkeys an owner needs. The database holds it and enforces it.
 import { audit, auditRefusal } from "./audit.ts";
-import type { OwnerPasskeys } from "./operator-answers.ts";
+import { OWNER_PASSKEYS, type OwnerPasskeys } from "./operator-answers.ts";
 import { type Context, lockAdministration, Refused, type Tx } from "./runtime.ts";
-
-/** The database has the same limits. */
-export const OWNER_PASSKEYS = { least: 1, most: 5 } as const;
 
 export interface OwnerNeeds {
   isOwner: boolean;

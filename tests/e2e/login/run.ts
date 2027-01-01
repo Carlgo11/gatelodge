@@ -42,6 +42,24 @@ const code = await withStack(options, async (stack) => {
     "a second init must fail",
   );
 
+  // W2-3: what it means is shown, and anything but a yes changes nothing.
+  const needed = "SELECT owner_passkeys FROM iam.installation";
+  const passkeys = (answers: string[], ...args: string[]) => {
+    const { command, env } = composeCommand(
+      stack,
+      ...["run", "--rm", "operator", "owner-passkeys", ...args],
+    );
+    return inTerminal(command, answers, env);
+  };
+  const now = async () => (await sql(stack, "postgres", "postgres", needed)).stdout.trim();
+  const read = await compose(stack, "run", "--rm", "-T", "operator", "owner-passkeys");
+  check(read.code === 0 && /^An owner needs 1 passkey$/m.test(read.stdout), read.stdout);
+  const no = await passkeys(["n"], "2");
+  check(no.code === 1 && /Nothing changed/.test(no.screen), no.screen);
+  const nobody = await compose(stack, "run", "--rm", "-T", "operator", "owner-passkeys", "2");
+  check(nobody.code === 2 && /interactive terminal/.test(nobody.stderr), nobody.stderr);
+  check((await now()) === "1", "W2-3: the number changed without a yes");
+
   // A stuck service holds the lock that administration needs.
   const lock = "SELECT pg_advisory_lock(hashtext('iam-administration')), pg_sleep(60)";
   const stuck = sql(stack, "iam_runtime", "iam-runtime", lock);
@@ -68,6 +86,9 @@ const code = await withStack(options, async (stack) => {
   });
   while (!finished && !(await readdir(exchange)).includes("lost-keys")) await Bun.sleep(100);
   if (!finished) {
+    const raised = await passkeys(["y"], "2");
+    check(raised.code === 0 && /1 of 1 active owner has/.test(raised.screen), raised.screen);
+    check((await now()) === "2", "W2-3: the number did not change");
     const reason = "Both keys lost, identity checked in person";
     // What can't be is said right after the answer, long before the last question.
     const wrong = ["nobody@example.test", OWNER, "", "too short", reason, OWNER];
@@ -99,7 +120,7 @@ const code = await withStack(options, async (stack) => {
     "SELECT encode(credential_id, 'hex') FROM iam.credentials",
   );
   const credentials = ids.stdout.trim().split("\n");
-  check(credentials.length >= 5, "A04: the credential IDs to scan for are missing");
+  check(credentials.length >= 4, "A04: the credential IDs to scan for are missing");
   const encoded = credentials.map((hex) => Buffer.from(hex, "hex").toString("base64url"));
   const canaries = [...secrets, ...credentials, ...encoded, OWNER, SECOND, PERSON, "New laptop"];
   const leaked = canaries.filter((value) => logs.stdout.includes(value));
