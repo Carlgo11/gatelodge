@@ -48,7 +48,8 @@ test("U1-9 the owner, the portal, a guest of the demo, and access taken away", a
 
   await page.goto(ADMIN);
   await passkey(page).click();
-  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  // A new site begins with the first steps.
+  await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
   step("portal");
 
   await page.getByRole("link", { name: "Invite someone" }).click();
