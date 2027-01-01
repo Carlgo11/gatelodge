@@ -51,7 +51,13 @@ Migration 0024 brought these, all for the offline role:
 | `iam_operator` | `grants.revoked_at` | End a grant, never undo that. Nothing else in a grant |
 | `iam_operator` | `public.iam_migrations.name` | Read it, to say which migrations are missing |
 
-Since then a new grant on a resource of a removed application is refused for every role. One that is written at the same moment as the removal can remain. It opens nothing, and removing again ends it. The service itself waits for a removal and refuses.
+Migration 0025 brought one, for the offline role:
+
+| Role | On | May |
+|---|---|---|
+| `iam_operator` | `installation.owner_passkeys` | Set [how many passkeys an owner needs](IDENTITY.md#how-many-passkeys-an-owner-needs), from 1 to 5 |
+
+Since 0024 a new grant on a resource of a removed application is refused for every role. One that is written at the same moment as the removal can remain. It opens nothing, and removing again ends it. The service itself waits for a removal and refuses.
 
 The login service and the worker compare the rights they hold with a list in `database.ts` and refuse to start if they hold more. A migration that grants a right must extend that list, so every new right is reviewed twice.
 
@@ -64,7 +70,7 @@ The login service and the worker compare the rights they hold with a list in `da
 
 ## State transitions
 
-- An account goes from pending to active, and between active and suspended. A wipe makes it pending again. Offline recovery makes an owner recovering until two new passkeys exist. Removed is final.
+- An account goes from pending to active, and between active and suspended. A wipe makes it pending again. Offline recovery makes an owner recovering until they finish a new setup. Removed is final.
 - Expiry is judged when it is read, so no job has to run on time. A guest is blocked while the sponsor is not active.
 - An application works only while the database and the settings both say enabled. The settings can close it at any time, and never open what the operator disabled.
 - Suspension keeps memberships. A wipe and a removal end them.

@@ -38,12 +38,12 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | B01 | Unit/config | Valid canonical origins load. Wildcards, wrong RP ID, missing roots, insecure issuer or arbitrary forwarded host cannot change trust. |
 | B02 | Integration | Unrelated container cannot reach admin, DB or PDP. Login service cannot register clients. Trusted RP cannot use another RP's handle. |
 | B03 | Spike | Pinned Bun verifies a browser-created credential and assertion. Pinned Hydra completes code + PKCE for a disposable RP. Capture compatibility results without tokens. |
-| I01 | DB/E2E | Concurrent bootstrap creates one pending owner. Two distinct verified keys activate it. Reinitialization and last-owner removal fail. |
+| I01 | DB/E2E | Concurrent bootstrap creates one pending owner. One verified key and *Finish* activate it, or as many distinct ones as the operator asked for. Reinitialization and last-owner removal fail. |
 | I02 | DB/E2E | Reused, canceled, expired and replaced invites fail. Two parallel redemptions yield exactly one restricted session. Abandonment gives no application access. |
 | I03 | Unit/E2E | Wrong ceremony, challenge, origin, RP ID, user handle or absent UV fails. Parallel submission has one winner. A previously used credential cannot register to a second account. |
 | I04 | Integration | Zero-counter authenticator follows verifier rules. Revoked keys and stale session epochs fail. Adding a key requires existing proof. |
-| I05 | E2E/ops | Spare-key replacement and offline owner recovery work. Old sessions, keys, invites and proofs do not survive recovery. The operator is told of a wrong answer when it is given, not after the last question. |
-| I07 | DB/E2E | Only the offline role adds an owner, with an account of their own and two passkeys. Ownership moves by adding one and removing another. The last owner who is set up stays. |
+| I05 | E2E/ops | Replacing a key, new one first, and offline owner recovery work. A recovered owner needs as many passkeys as any other, and *Finish*. Old sessions, keys, invites and proofs do not survive recovery. The operator is told of a wrong answer when it is given, not after the last question. |
+| I07 | DB/E2E | Only the offline role adds an owner, with an account of their own. They need as many passkeys as the first one, and *Finish*. Ownership moves by adding one and removing another. The last owner who is set up stays. |
 | I06 | DB | Only an owner can wipe an ordinary person's setup. Credentials, password secrets, sessions and memberships end, and the same person can enroll again. Whatever an abandoned enrollment set up does not survive the next invitation. |
 | K01 | Unit/DB/E2E | A password works only together with a code, each code works once, and all failures look alike, also with a wrong key file. It opens only applications and requests that accept it. A stronger one asks for a passkey, or fails when silent. |
 | K02 | DB/E2E | No password is stored before its authenticator app has shown a valid code. Weak passwords and owners are refused. Secrets are neither readable in the database nor logged. |
@@ -113,6 +113,11 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | W1-1 | Unit/E2E | The account menu offers Administration to owners only, and the profile only after a sign-in with a passkey. Administration marks the section that is open. Menu and sections work with the keyboard and on a phone. A page that asks for a confirmation leads nowhere else. |
 | W1-2 | Unit/DB/E2E | Closing Administration leaves the sign-in. Signing out from there asks on the login site and ends both. Opening that page, or a request from another site or without the page's token, ends nothing. |
 | W1-3 | Unit/DB/E2E | System information is for owners and shows no internal host, file name, account or reason why policies are wrong. |
+| W2-1 | DB/E2E | One verified passkey and *Finish* activate an owner and the installation. None does not, and neither does the passkey without *Finish*. An owner who pauses goes on in the same session, and is offered a spare. |
+| W2-2 | DB | The last usable passkey of an active owner cannot be revoked: in the service, with the service's own database role, in one statement or with two attempts at once. Also when another owner is ready. |
+| W2-3 | Unit/DB/E2E/Chart | Only the offline role changes how many passkeys an owner needs, within 1 to 5, after it was shown what that means. If that changed meanwhile, it is refused. It is audited. It holds for the first owner, a further owner and recovery, and at *Finish* rather than when a passkey is added. |
+| W2-4 | DB | After the number is raised, owners below it still sign in, cannot revoke a passkey, and can come back from a suspension. They do not count as ready. Somebody who never finished cannot get around the number with a suspension. The profile says what is missing, and which passkeys can be synced. |
+| W2-5 | DB | An update from 0024 leaves owners as they are. What the version before writes still works. Taken back, two are needed again. |
 | W5-1 | Unit/DB | With every setting of the branding given, Administration and the confirmation of its changes load no image and no color of the organization. They say its name and keep its text for help. |
 | W5-2 | Unit/DB | Sign-in and My apps can look different. What is missing comes from the shared settings. Without any setting all pages look like Gatelodge. |
 | W5-3 | Unit/Chart | A logo of another kind than its name says, or two that are too large together, are refused before an upgrade and by `ssoctl`, with the setting named. |
@@ -132,15 +137,29 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 - P07 and PV9: files are checked before Cerbos starts. Nothing tells IAM whether that happened, so it only calls them expected.
 - `ssoctl` for macOS and ARM is built, and nobody has recorded running it.
 - **U2-8**: the suite renews certificates by asking cert-manager to, and its cluster looks at changed Secrets every ten seconds rather than every minute. Nobody has watched a renewal at its real time, or on a cluster with several nodes.
-- Real passkeys on real devices have no recorded results.
 - W5-3: the check of an image looks at how the file begins, and not for script or addresses in an SVG. The pages forbid both, whatever a file holds.
+- Real passkeys on real devices have no recorded results. [The list](#real-passkeys) is empty.
+- **W2-5**: the suite writes what the version before would write. That version's own programs and database tests were run once by hand on 0025. Only the tests that expect two passkeys from the database failed.
 - **U1-8 to U1-10** cover the evaluation site. Released images and the release workflow have never been used. Nobody has tried the site in Firefox, Safari, macOS or Windows. The suite publishes no port, because someone else may use 443, so it checks the address in the file.
+
+## Real passkeys
+
+The suites use simulated passkeys, one of them synced. Try these by hand: make an owner with one, sign in, and look at what the profile says about syncing. Write down the browser and system with the result. Nothing is known to work before it is in this table.
+
+| Kind of passkey | Result |
+|---|---|
+| Security key with a PIN | Not tried |
+| Windows Hello | Not tried |
+| iCloud Keychain on macOS and iOS | Not tried |
+| Google Password Manager on Android and in Chrome | Not tried |
+| 1Password or another password manager | Not tried |
+| A phone, with the code on the screen of a computer | Not tried |
 
 ## Browser release scenario
 
 Go through this by hand before a release, with one browser for the owner and one for another person. The browser suites cover parts of it, but not in one run.
 
-1. Bootstrap the owner with two passkeys.
+1. Bootstrap the owner with one passkey and *Finish*. Then add a spare on the profile.
 2. Invite the person. Give a group admission to the demo application and read access to staging, and add the person until tomorrow. Give access to the second application through another group.
 3. The person enrolls on the invitation page and signs in to both applications with one passkey prompt. Reading staging works. Deploying, and reading production, do not.
 4. Look at the person's access, its source and its end. Take them out of the first group. The next request to the demo application fails, although its session was open. The second application still works.

@@ -36,7 +36,9 @@ Find what you see. Never get past a problem by turning off a certificate check, 
 | A certificate warning before the page | Browsers refuse passkeys after one, even if you click through | [Repair the certificate](#the-site-does-not-answer-or-its-certificate-has-expired) |
 | *That code can't be used* | It was used, replaced, mistyped or is older than 15 minutes | Give [a new invitation](../administration/people.md#invite-someone). For the first owner, `ssoctl owner rotate` |
 | *The passkey prompt was closed* | Closed, timed out, or the device has no way to verify the person | Set a PIN, fingerprint or screen lock, or use another device |
-| The second passkey of an owner is refused | The same device or password manager holds the first one | Use another one, such as a security key |
+| A second passkey is refused | The same device or password manager holds the first one | Use another one, such as a security key |
+| An owner who has added a passkey cannot sign in | They never chose *Finish* | Open `/enroll` again within 15 minutes, in the same browser if it was not closed since. After that, give a new code: `ssoctl owner rotate` for the first owner, `ssoctl owner recover` for others |
+| The page for an owner shows no *Finish*, or *This passkey can't be removed* | The operator asked for [more passkeys](../administration/people.md#ask-owners-for-more-than-one-passkey), or it is the only one | Add another one first |
 | *That passkey couldn't be verified* | It took longer than two minutes, was removed, or belongs to somebody else | Try again. Look for *Couldn't sign in* in the audit log |
 | No passkey is offered, for everybody | The login host has changed. Passkeys belong to the old one | [Put the old host back](../deployment/upgrade.md#change-a-host) |
 | *Too many attempts* for many people at once | All visitors seem to have one address | [Say how the proxy passes it on](../deployment/install.md#behind-another-proxy) |

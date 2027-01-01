@@ -11,7 +11,7 @@ To run it for others, see [Install](../deployment/install.md).
 - **Docker 28 or newer**, with Compose. `docker version` and `docker compose version` tell you. Docker Desktop has both. **Do not use an older one:** the site is open only to this computer, and that protection relies on Docker 28. Before it, other computers in your network could reach such ports.
 - **Port 443** free on this computer.
 - A download of about 400 MB, 1 GB of disk space and 400 MB of memory.
-- **Two different passkeys for the owner**, such as your computer's own and a security key, a phone or a password manager. The same one does not count twice. [Without a second one](#only-one-passkey), Chrome can simulate them.
+- **A passkey for the owner**, such as your computer's own, a security key, a phone or a password manager. [Without one](#no-passkey), Chrome can simulate them.
 
 Only Chromium has been tested, with simulated passkeys. Firefox and Safari may work, but nobody has confirmed it.
 
@@ -40,7 +40,7 @@ Only Chromium has been tested, with simulated passkeys. Firefox and Safari may w
    docker compose run --rm operator init
    ```
 
-   It shows a code that works once. Do not send the output to a file. Open <https://id.sso.localhost/enroll>, enter the code and add two passkeys.
+   It shows a code that works once. Do not send the output to a file. Open <https://id.sso.localhost/enroll>, enter the code, add a passkey and choose *Finish with one passkey*. For a real account you would add a spare first.
 
 5. Sign in to the portal at <https://admin.sso.localhost>.
 
@@ -119,9 +119,9 @@ Browsers send every `localhost` name to `127.0.0.1`, so start a Chromium of its 
 chromium --user-data-dir="$(mktemp -d)" --host-resolver-rules="MAP *.sso.localhost 127.0.0.2"
 ```
 
-### Only one passkey
+### No passkey
 
-Chrome can simulate passkeys for a try. Open the developer tools on the enrollment page, choose *More tools*, *WebAuthn*, and tick *Enable virtual authenticator environment*. Add an authenticator with `ctap2`, resident keys and user verification. After the first passkey, remove it and add another for the second. They are gone when the developer tools close, so keep them open.
+Chrome can simulate passkeys for a try. Open the developer tools on the enrollment page, choose *More tools*, *WebAuthn*, and tick *Enable virtual authenticator environment*. Add an authenticator with `ctap2`, resident keys and user verification. The passkey is gone when the developer tools close, so keep them open.
 
 ## Connect an application of your own
 

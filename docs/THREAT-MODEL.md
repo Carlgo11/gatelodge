@@ -33,6 +33,7 @@ Hydra's admin API and Cerbos cannot check who calls them, so each listens on loo
 | Wrong site, origin or person | Library verification, exact configured values and session binding | I03–I04 |
 | Guessed, reused or phished password | Always with a code that works once, uniform answers, limits per visitor, accepted per application, no control over credentials | K01–K03 |
 | Session theft or stale privilege | New secret at sign-in, absolute and idle limits, live checks, bound proofs | S01–S03 |
+| An owner who loses their only passkey, or a service that takes it from them | An owner needs one, and is offered a spare. The database keeps the last one of every active owner, and one owner who is set up, also against the login service and two attempts at once. Only the offline role sets [how many](IDENTITY.md#how-many-passkeys-an-owner-needs), and the login service reads it under the same lock. **Remains:** a lost passkey counts until it is revoked, so with one each the owner who stays can be one who has lost it. Then only offline recovery helps. Two synced passkeys fall together with the account of the password manager | W2-1–W2-5 |
 | Escalation of scope or role | Exact grants, protected owners, targets from the registry | P01–P05 |
 | Concurrent changes | Locks, effects compared again, single-use proofs | A01–A03 |
 | Misleading edit of a person | Owner with a passkey, old and new value on the confirmation, fixed owner addresses, no address changed by the person themselves, earlier sign-ins ended when an ended account is extended | A01–A03 |

@@ -27,6 +27,7 @@ A program you built yourself has the version `0.0.0`, like the chart in the chec
 | `owner rotate` | Gives the first owner a new code if the setup was never finished | `kubectl` |
 | `owner add` | Makes [another owner](../administration/people.md#more-owners) and shows their code, once the first one has finished the setup | `kubectl` |
 | `owner recover` | Removes every key of an owner and shows [a new code](../administration/people.md#an-owner-lost-their-passkeys) | `kubectl` |
+| `owner passkeys [NUMBER]` | How many passkeys [an owner needs](../administration/people.md#ask-owners-for-more-than-one-passkey), and how many active owners have fewer. With a number from 1 to 5 it changes that | `kubectl` |
 | `app plan` | What is registered, and what the installed settings would change | `kubectl` |
 | `app apply` | Makes that change | `kubectl` |
 | `app disable CLIENT_ID`, `app enable CLIENT_ID` | Closes [an application](../administration/applications.md#turn-an-application-off) at once, or opens it again | `kubectl` |
@@ -39,7 +40,7 @@ A program you built yourself has the version `0.0.0`, like the chart in the chec
 
 - `--profile staging` adds `profiles/staging.yaml` as the last file.
 - `-n`, `--release` and `--context` choose the installation. Without them it is the release `gatelodge` in the namespace `gatelodge` of the current context. An empty `--context` is refused as wrong use.
-- `--json` prints the result for a program. Commands that show a code do not have it.
+- `--json` prints the result for a program. The commands with `owner` do not have it.
 - `policy pack` and `policy show` can do without Helm if you give them `--applications applications.json`, the catalog of the installation.
 
 | Exit code | Meaning |
@@ -69,7 +70,7 @@ Helm merges the files in this order: `installation.yaml`, `applications`, `gener
 
 ## Changing something
 
-`app apply`, `app enable`, `app disable` and `retry-revocations` show what will change and ask. `--yes` skips the question. Without it they start nothing unless input and output are a terminal. `app remove` and `owner recover` always need a person who types the client ID or the address, so they have no `--yes`.
+`app apply`, `app enable`, `app disable` and `retry-revocations` show what will change and ask. `--yes` skips the question. Without it they start nothing unless input and output are a terminal. `app remove` and `owner recover` always need a person who types the client ID or the address, so they have no `--yes`. `owner passkeys` with a number asks too, and has none either.
 
 - **Only one at a time.** They and the other owner commands start the operator's job, `sso-operator`. A second one is refused, says who holds it, and ends nothing of the first.
 - **Program, chart and image must have the same version.** Otherwise a change is refused. What only reads warns and goes on.
@@ -97,7 +98,7 @@ They change nothing, and work while the login service and the policy service are
 | Applications that are off | Those whose file says `disabled`. With `--database` also those the operator turned off |
 | Database, owners, sign-outs, applications | Only with `--database`, which starts a pod for up to 5 minutes. Otherwise `cannot tell` |
 
-The pod for `--database` and `app plan` has a name of its own, so it never stands in the way of a recovery.
+The pod for `--database`, `app plan` and `owner passkeys` without a number has a name of its own, so it never stands in the way of a recovery.
 
 `diagnose` looks at the same things, at messages of the cluster, and at the last lines of whatever does not run. It puts what it finds in the order in which one thing follows from another, with the next step and a page to read. It recognizes known sentences only, and shows nothing else of a log, because logs can hold names and addresses. It tries no password: a service reads its own only when it starts, so a wrong one in a Secret shows only then. [`preflight`](#preflight) tries each one. What it could not see is listed at the end.
 
@@ -146,7 +147,7 @@ The pods run with the image of the installation and the restrictions of the char
 
 ## One-time codes
 
-The commands with `owner` print a code that opens an owner's account.
+`owner init`, `owner rotate`, `owner add` and `owner recover` print a code that opens an owner's account.
 
 - They run only if both ends are a terminal. With `> file` or `| tee` nothing is started and no code is made. They cannot notice a program that records the terminal.
 - Names and addresses are asked for in the terminal. They are never arguments, which other people on the computer could see.
@@ -198,7 +199,7 @@ The commands with `owner` and `app`, `policy ask` and `retry-revocations` need t
 
 ## Where it is safe to start
 
-It takes nothing from the folder it is started in: no `.env`, no settings of Bun, and no `helm` or `kubectl` that happens to lie there. It does not start while `NODE_TLS_REJECT_UNAUTHORIZED` turns off the check of certificates. Text from files, from the cluster and from the programs it uses cannot move the cursor or forge a line. A name from the cluster is used in a command only if Kubernetes would take it as a name, so none can act as an option of `kubectl`. If the operator fails, only the end of its message is shown, without mail addresses. **There is one exception:** during the commands with `owner`, the terminal gets what the operator's pod prints, unfiltered. So they trust the image of your installation.
+It takes nothing from the folder it is started in: no `.env`, no settings of Bun, and no `helm` or `kubectl` that happens to lie there. It does not start while `NODE_TLS_REJECT_UNAUTHORIZED` turns off the check of certificates. Text from files, from the cluster and from the programs it uses cannot move the cursor or forge a line. A name from the cluster is used in a command only if Kubernetes would take it as a name, so none can act as an option of `kubectl`. If the operator fails, only the end of its message is shown, without mail addresses. **There is one exception:** during the commands that show a code, the terminal gets what the operator's pod prints, unfiltered. So they trust the image of your installation.
 
 It trusts your environment. Whoever controls your `PATH`, your kubeconfig or variables of Bun such as `BUN_OPTIONS` controls what it does.
 

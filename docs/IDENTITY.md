@@ -7,14 +7,28 @@ How accounts, credentials and sessions work inside. For everyday tasks, such as 
 The first owner cannot be invited by anyone, so an offline command creates them. No network endpoint can.
 
 1. `operator init` asks for an address and a name, creates one pending owner and shows a one-use code. It works only on an empty database, and a stored marker keeps it from ever working again.
-2. The owner opens `/enroll` on the login host and adds two passkeys. Keep them on separate devices. The service cannot tell whether they are.
-3. The second passkey activates the owner and the installation. If that never happens, `operator rotate-bootstrap` ends the attempt and gives a new code.
+2. The owner opens `/enroll` on the login host and adds a passkey. The page then offers a spare.
+3. *Finish* activates the owner and the installation. A passkey alone does not. Someone who leaves the page before that can open `/enroll` again in the same browser, until the 15 minutes of the setup are over or the browser is closed. After that, `operator rotate-bootstrap` ends the attempt and gives a new code.
 
 The service and the database keep an owner recoverable. [More owners](administration/people.md#more-owners) come from the offline role only.
+
+### How many passkeys an owner needs
+
+One, unless the operator [asked for more](administration/people.md#ask-owners-for-more-than-one-passkey), up to five. The number is in the database, and only the offline role can change it. It holds for the first owner, for further ones and after a recovery.
+
+The database enforces these rules against the login service too:
+
+- An active owner always keeps one passkey.
+- One owner stays who is active, has no end and has enough passkeys. Only then can another be suspended or removed, or go below the number.
+- An owner who has fewer, because the number was raised, goes on signing in. They cannot revoke a passkey, and do not count as the owner who stays.
+- Ending a suspension takes one passkey, not the number. A suspended owner could not add any.
+
+A lost passkey still counts until somebody revokes it, because nobody can tell that it is lost.
 
 ## Passkeys
 
 - Passkeys are discoverable and always verify the person, with a biometric or a PIN. Attestation is not requested, so nothing is claimed about the hardware. A synced passkey is no proof of a particular device.
+- Whether a passkey *can be synced* is what the authenticator said when it was made, and the profile shows it. It says nothing about the hardware. The service cannot know whether two passkeys are independent: two in the same password manager are lost together, and whoever takes over that manager's account has both.
 - A challenge has 32 random bytes and lasts two minutes. It is bound to its purpose, browser or session, person and target. It is spent before anything is verified, so every attempt needs a new one.
 - Sign-in starts without a name. The credential ID finds the account, and the returned user handle must match it.
 - A counter must grow, unless the authenticator always reports zero. The check is repeated under a lock, so of two parallel sign-ins with one counter value only one passes.

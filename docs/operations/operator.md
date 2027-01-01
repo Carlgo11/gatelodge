@@ -9,6 +9,7 @@ A few things can only be done offline, by whoever may deploy the service. They r
 | `init`, `rotate-bootstrap` | `owner init`, `owner rotate` | [Makes the first owner](../deployment/install.md#5-make-the-first-owner), or gives them a new code if they never finished |
 | `add-owner` | `owner add` | [Adds another owner](../administration/people.md#more-owners) |
 | `recover-owner` | `owner recover` | [Gives an owner new passkeys](../administration/people.md#an-owner-lost-their-passkeys) |
+| `owner-passkeys [N]` | `owner passkeys` | Shows [how many passkeys an owner needs](../administration/people.md#ask-owners-for-more-than-one-passkey), or changes it. It shows what that means and asks, unless `--expect` is given |
 | `plan-applications`, `apply-applications` | `app plan`, `app apply` | Shows or makes [what the settings change](../administration/applications.md#register-a-change) |
 | `register-applications` | | Registers new applications, and applies changed limits, methods and nonce rules only. A new one that does not fit is left out alone, and the command ends with an error |
 | `disable-application ID`, `enable-application ID` | `app disable`, `app enable` | [Closes an application](../administration/applications.md#turn-an-application-off) at once, or lets it back in under the rules of the settings, with whatever sessions have not reached their limits. `enable-application admin` opens a portal that is disabled in the database. Enabling is refused while it accepts a sign-in method that is turned off |
@@ -33,11 +34,13 @@ The first line also ends a command that somebody else is running.
 
 ## For other programs
 
-The commands from `plan-applications` to `status` also take `--json`. The last line of the output is then one JSON object with `version`, `command` and `result`: `done`, `nothing` if it already was so, or `refused` with a `message`. The form is in [operator-answers.ts](../../apps/iam/src/operator-answers.ts).
+`owner-passkeys` and the commands from `plan-applications` to `status` also take `--json`. The last line of the output is then one JSON object with `version`, `command` and `result`: `done`, `nothing` if it already was so, or `refused` with a `message`. The form is in [operator-answers.ts](../../apps/iam/src/operator-answers.ts).
 
 They exit with 0 for `done` and `nothing`, 1 if something was refused, and 2 if they were not used as described. `apply-applications` answers `refused` if it could change nothing it was asked to. If it changed some applications and not others, it answers `done` and exits with 1, and `changes` holds what is left. If the program fails, for example without a database, there is no JSON.
 
 `plan-applications` also gives a `digest`. With `apply-applications --expect=DIGEST` only that plan is made. If anything else would change now, it is refused.
+
+`owner-passkeys --json` gives `ownerPasskeys`: the number `needed`, how many owners are `active`, and how many of them have `fewer` than 1, 2, 3, 4 and 5. `owner-passkeys 2 --expect=NOW,FEWER` changes it without a question, if `needed` and the second of `fewer` are still these. With `--json` it needs `--expect`.
 
 ## With Docker Compose
 

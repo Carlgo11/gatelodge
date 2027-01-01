@@ -36,16 +36,29 @@ There is no reset by email.
 
 ## More owners
 
-Have at least two. Nobody can invite an owner, so run `ssoctl owner add`. It asks for an address and a name and gives a code. The new owner adds two passkeys and is then equal to the others. If the code runs out, `ssoctl owner recover` gives another one.
+Have at least two. Nobody can invite an owner, so run `ssoctl owner add`. It asks for an address and a name and gives a code. The new owner adds a passkey, chooses *Finish* and is then equal to the others. If the code runs out, `ssoctl owner recover` gives another one.
 
 - Only the offline role can add an owner, so whoever takes over the portal or the login service cannot make one.
 - It always makes a new account. To make an owner of someone who is already here, remove their account first, or use another address.
 - To hand over ownership, add the new owner, wait until they have signed in, and have them remove the old one in the portal.
-- Owners can suspend and remove each other. The last one who is set up cannot be suspended, removed or given an end, and cannot go below two passkeys. To replace a passkey, add the new one first.
+- Owners can suspend and remove each other. The last one who is set up cannot be suspended, removed or given an end. To replace a passkey, add the new one first. Nobody can remove their only one.
+
+### Ask owners for more than one passkey
+
+An owner needs one passkey. With only one, every loss takes [a recovery](#an-owner-lost-their-passkeys) on the server, so have a spare on another device or a security key. To make that a rule:
+
+```sh
+ssoctl owner passkeys
+ssoctl owner passkeys 2
+```
+
+The first line shows the number and how many active owners have fewer. The second one shows what would change and asks. From 1 to 5 is possible, and the audit log keeps each change.
+
+Raising it locks nobody out. Owners with fewer go on signing in and see a note on their profile. Until they have enough, they cannot remove a passkey, and nobody can suspend or remove another owner if no one else has enough. New and recovered owners cannot finish with fewer. You can lower it again at any time.
 
 ## An owner lost their passkeys
 
-With one passkey left, sign in, add another and then remove the lost one. With none, run `ssoctl owner recover`, or [without it](../operations/operator.md) the operator's `recover-owner`. An owner's account cannot be wiped in the portal.
+With one passkey left, sign in, add another if the page says so, and remove the lost one. With none, run `ssoctl owner recover`, or [without it](../operations/operator.md) the operator's `recover-owner`. An owner's account cannot be wiped in the portal.
 
 1. If somebody else may have the keys, or the login service itself may be compromised, first stop the login service and the worker. Either could hold the lock that recovery needs, and the login service could add a passkey of its own during the new setup.
 
@@ -55,7 +68,7 @@ With one passkey left, sign in, add another and then remove the lost one. With n
 
 2. Run `ssoctl owner recover`. It lists the owners, asks for an address, for a reason of at least 10 characters, and for the same address again as a confirmation. Then it ends the owner's sessions, passkeys, invitations and proofs, and shows a code.
 3. If you stopped them, start both again with `--replicas=1`. The code lasts 15 minutes.
-4. Open `/enroll` on the login host, enter the code and add two new passkeys.
+4. Open `/enroll` on the login host, enter the code, add a new passkey and choose *Finish*.
 5. Sign in and review the owner's memberships, which stay, and the audit log.
 
 Whoever has the operator's password can do this, so guard it like the owner's passkeys. Rehearse it.

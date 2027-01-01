@@ -129,7 +129,7 @@ ssoctl owner init
 
 Without `ssoctl`, run `register-applications` and then `init` [in the operator](../operations/operator.md#in-kubernetes).
 
-Open `https://id.example.com/enroll`, enter the code and add two passkeys on different devices. Then sign in at `https://admin.example.com`.
+Open `https://id.example.com/enroll`, enter the code and add a passkey. Add a spare on another device or a security key too, because without one a lost passkey takes [a recovery](../administration/people.md#an-owner-lost-their-passkeys). Choose *Finish*, then sign in at `https://admin.example.com`.
 
 `ssoctl status --database` then says what is fine and what is not.
 

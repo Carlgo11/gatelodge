@@ -6,7 +6,7 @@ The site runs, also without this window. Go on in the same folder:
      docker compose cp demo:/run/demo/public-ca.pem sso-evaluation.crt
 2. Make the owner. This shows a code that works once:
      docker compose run --rm operator init
-   Enter it at https://id.sso.localhost/enroll and add two different passkeys.
+   Enter it at https://id.sso.localhost/enroll, add a passkey and finish.
 3. Open the portal at       https://admin.sso.localhost
    and the applications at  https://demo.sso.localhost
                             https://other.sso.localhost

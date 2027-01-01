@@ -112,4 +112,6 @@ helm rollback gatelodge 1 -n gatelodge --wait
 
 **Before you go back past `0024_removal.sql`**, be sure that no application is `state: removed`. An earlier version does not know the state, and its chart refuses it. As long as the migration stays, the database refuses to enable a removed application, whichever version asks. Once you undo it, nothing does.
 
+**`0025_owner_passkeys.sql` can stay** when you go back. An earlier service runs with it, and asks owners for two passkeys at their next setup. If you undo it anyway, owners with one passkey go on, but no longer count as [the owner who stays](../IDENTITY.md#how-many-passkeys-an-owner-needs). So first run `ssoctl owner passkeys 2` and have each of them add one.
+
 The database still lists that migration as applied, so an upgrade with the earlier version is refused, and one with the later version does not repeat it. Before you go forward again, run the whole migration file by hand as `iam_migrate`. If Hydra itself changed version, only the backup from before the upgrade brings it back.
