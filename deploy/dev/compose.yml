@@ -35,6 +35,7 @@ services:
       MIGRATE_DB_PASSWORD_FILE: /run/secrets/db
     volumes:
       - ../../apps/iam/src/migrate.ts:/app/migrate.ts:ro
+      - ../../apps/iam/src/migrations.ts:/app/migrations.ts:ro
       - ../../migrations/iam:/migrations:ro
       - ${SSO_GENERATED:?}/secrets/iam-migrate:/run/secrets/db:ro
     networks: [iam-db]

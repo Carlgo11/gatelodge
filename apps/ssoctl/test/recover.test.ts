@@ -357,6 +357,45 @@ test("U4-3 it never goes on with databases that another restore loaded, or that 
   expect(skipped.screen).toContain("does not say that what came back was ended");
 }, 60_000);
 
+test("U4-3 an old restore never stops what another one brought back, and says what it does not know", async () => {
+  const w = await world();
+  await w.create();
+  const until = [/as it should be now\?/, "n\n"] as [RegExp, string];
+  await w.restore(ENTER, [/Did it go through\?/, YES], until);
+  const path = join(w.backup, "restore.json");
+  const left = await Bun.file(path).json();
+  const resume = () => w.type(["restore", w.backup]);
+  const mark = (id: string) =>
+    Promise.all(["iam", "hydra"].map((name) => Bun.write(join(w.folder, `mark-${name}`), id)));
+
+  // Another backup was restored since, and its service runs. This one had got past loading.
+  await Bun.write(path, JSON.stringify({ ...left, done: ["stop", "load"] }));
+  const other = crypto.randomUUID();
+  await mark(other);
+  await w.change({ replicas: RUNNING, ended: other });
+  const old = await resume();
+  expect([old.code, /Nothing was changed/.test(old.screen)], old.screen).toEqual([1, true]);
+  expect(old.screen).not.toContain("Go on with");
+  expect((await w.state()).replicas).toEqual(RUNNING);
+
+  // The databases are its own, but nobody ended what came back, whatever the file says.
+  await mark(left.load);
+  await w.change({ ended: null });
+  await Bun.write(path, JSON.stringify(left));
+  const open = await resume();
+  expect(open.screen).toContain("was stopped again");
+  expect(open.screen).not.toContain("was ended");
+  expect((await w.state()).replicas).toMatchObject({ edge: 0, iam: 0 });
+
+  // A load that was cut off is remembered, and what runs then is not as it was.
+  const { load: _, ...half } = left;
+  await Bun.write(path, JSON.stringify({ ...half, done: ["stop"] }));
+  await w.change({ replicas: RUNNING, forbidden: ["scale --replicas=0"] });
+  const failed = await w.restore(ENTER);
+  expect(failed.screen).not.toContain("as it was");
+  expect(failed.screen).toMatch(/People may reach the service with what came back|stopped again/);
+}, 60_000);
+
 test("U4-3 a sign-out that was given up is named with the command that sends it again", async () => {
   const w = await world({ failed: 1 });
   await w.create();

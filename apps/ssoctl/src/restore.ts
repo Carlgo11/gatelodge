@@ -68,6 +68,8 @@ const progress = z.strictObject({
     release: z.string(),
   }),
   done: z.array(z.enum(STAGES)),
+  /** From before the first is replaced. Neither may be as it was from then on. */
+  loading: z.literal(true).optional(),
   /** The mark that the load left in both databases. */
   load: z.uuid().optional(),
   finishedAt: z.iso.datetime().optional(),
@@ -84,6 +86,8 @@ interface Doing {
   backup: Backup;
   server: () => Server;
   state: Progress;
+  /** This run loaded them, so what is there without another answer is from the backup. */
+  loadedNow?: true;
 }
 const isYes = (answer: string | null) => /^y(es)?$/i.test(answer?.trim() ?? "");
 const question = (text: string) =>
@@ -127,8 +131,10 @@ export async function restore(
   await requireSupported(doing);
   // Now, and not when everything is stopped, it has to show whether it can be kept.
   await writeProgress(backup, state);
-  if (isLoaded) say(`Done before: ${state.done.map((stage) => TITLES[stage]).join(". ")}`);
-  else await confirmLoss(doing);
+  if (isLoaded) {
+    await requireNotReplaced(doing);
+    say(`Done before: ${state.done.map((stage) => TITLES[stage]).join(". ")}`);
+  } else await confirmLoss(doing);
   for (const stage of STAGES) {
     if (state.done.includes(stage)) continue;
     say(`${STAGES.indexOf(stage) + 1} of ${STAGES.length}: ${TITLES[stage]}`);
@@ -144,7 +150,7 @@ export async function restore(
       throw new Stop(exit, [
         ...lines,
         `The restore is not finished. ${await whoGetsIn(doing)}`,
-        `Go on with: ${again}`,
+        ...(error instanceof CannotGoOn ? [] : [`Go on with: ${again}`]),
       ]);
     }
   }
@@ -166,15 +172,22 @@ export async function restore(
 }
 
 /** After a failure. What came back must not stay within reach. */
-async function whoGetsIn({ target, state }: Doing): Promise<string> {
+async function whoGetsIn(doing: Doing): Promise<string> {
+  const { target, state } = doing;
   const look = () => stillThere(target, ["edge", "iam"]).catch(() => null);
   const there = await look();
   if (there === null)
     return `It is not known whether people can reach the service. Look with: ${commands(target).kubectl("get", "pods")}`;
   if (there.length === 0) return "Nobody can sign in meanwhile";
-  if (state.done.includes("distrust"))
+  if (!state.loading) return "People may still reach the service as it was";
+  // Only the databases can say it. Another restore may have finished since, and its service is fine.
+  const loaded = await loadedIn(target).catch(() => null);
+  if (loaded && !isOurs(loaded, state) && state.load)
+    return "The service runs with other databases than this restore loaded. It was left as it is";
+  if (loaded?.ended && isOurs(loaded, state))
     return "The service runs, or is starting. What came back with the backup was ended";
-  if (!state.done.includes("stop")) return "People may still reach the service as it was";
+  if (!loaded && !doing.loadedNow)
+    return `People may reach the service with what came back. If so, stop it now: ${stopping(target, STOPPED)}`;
   await scale(target, STOPPED, 0).catch(() => null);
   for (let attempt = 0; attempt < 30 && (await look())?.length !== 0; attempt++)
     await Bun.sleep(1000);
@@ -189,7 +202,10 @@ const stopping = (target: Target, which: Component[]) =>
     "--replicas=0",
   );
 
-async function readProgress(backup: Backup, { context, namespace, release }: Target) {
+async function readProgress(
+  backup: Backup,
+  { context, namespace, release }: Target,
+): Promise<Progress> {
   const path = join(backup.folder, PROGRESS);
   const place = { ...(context === undefined ? {} : { context }), namespace, release };
   const text = await Bun.file(path)
@@ -204,7 +220,7 @@ async function readProgress(backup: Backup, { context, namespace, release }: Tar
     throw new Stop(EXIT.wrong, [`${path} can't be read. Delete it to begin again`]);
   }
   // Until something is replaced, everything may have been started again on purpose.
-  if (!found.done.includes("load")) return fresh;
+  if (!found.done.includes("load")) return found.loading ? { ...fresh, loading: true } : fresh;
   const anew = `To begin again, delete ${path}`;
   if (found.backup !== backup.id)
     throw new Stop(EXIT.wrong, [`${path} is about another backup. ${anew}`]);
@@ -346,19 +362,38 @@ const upgrade = ({ target }: Doing, ...more: string[]) =>
 
 /** The installation uses the two databases of this load. Another restore, or another server, shows here. */
 async function requireOurs({ target, state }: Doing) {
+  const status = await statusOf(target);
+  if (!isOurs(status.loaded, state)) throw new CannotGoOn(EXIT.wrong, NOT_OURS);
+  return status;
+}
+const NOT_OURS = [
+  "The installation does not use the databases that this restore loaded. Either --server was another one, or something was restored after it",
+  "If another restore is under way, go on with that one. To begin this one again, delete restore.json in its folder",
+];
+/** The same command would only fail again. */
+class CannotGoOn extends Stop {}
+type Status = NonNullable<Awaited<ReturnType<typeof statusOf>>>;
+async function statusOf(target: Target) {
   const { status } = await withOperator(target, "read", ({ read }) => read("status"));
   if (!status) throw new Stop(EXIT.cannotTell, ["The operator did not say what it sees"]);
-  const { iam, hydra } = status.loaded;
-  if (state.load === undefined || iam !== state.load || hydra !== state.load)
-    throw new Stop(EXIT.wrong, [
-      "The installation does not use the databases that this restore loaded. Either --server was another one, or something was restored after it",
-      "Do not start it. Begin again with the backup and the server you want: delete restore.json in its folder",
-    ]);
   return status;
+}
+const loadedIn = async (target: Target) => (await statusOf(target)).loaded;
+const isOurs = ({ iam, hydra }: Status["loaded"], { load }: Progress) =>
+  load !== undefined && iam === load && hydra === load;
+/** Before a resume touches anything. Without an answer each stage still looks for itself. */
+async function requireNotReplaced({ target, state }: Doing) {
+  const loaded = await loadedIn(target).catch((error) => {
+    if (error instanceof Stop && error.exit === EXIT.interrupted) throw error;
+    tell("Warning: the databases could not be asked whether they are still those of this restore");
+    return null;
+  });
+  if (loaded && !isOurs(loaded, state))
+    throw new Stop(EXIT.wrong, [...NOT_OURS, "Nothing was changed"]);
 }
 async function requireEnded(doing: Doing): Promise<void> {
   if (!(await requireOurs(doing)).loaded.ended)
-    throw new Stop(EXIT.wrong, [
+    throw new CannotGoOn(EXIT.wrong, [
       "The database does not say that what came back was ended",
       "Begin again: delete restore.json in the folder of the backup",
     ]);
@@ -374,12 +409,15 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
       }, goOn);
       if (left) throw new Stop(EXIT.wrong, [`Still there after ${WAIT_SECONDS} seconds: ${left}`]);
     }),
-  load: async ({ target, backup, server, state }) => {
+  load: async (doing) => {
+    const { target, backup, server, state } = doing;
     const to = server();
     const id = crypto.randomUUID();
     await requireStopped(target);
     const half =
       "The databases may be half replaced. The next attempt replaces both from the start";
+    state.loading = true;
+    await writeProgress(backup, state);
     await working(half, async (goOn) => {
       for (const database of DATABASES) {
         tell(`Replacing the database ${database} on ${to.host}`);
@@ -406,6 +444,7 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
           ]);
       }
       state.load = id;
+      doing.loadedNow = true;
     });
   },
   migrate: async (doing) => {
@@ -520,6 +559,8 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
       if (waits)
         throw new Stop(EXIT.wrong, [waits, `See "${commands(target).ssoctl("diagnose")}"`]);
     });
+    // Another restore may have loaded something while this one waited.
+    await requireEnded(doing);
   },
   owner: async (doing) => {
     const { target } = doing;
