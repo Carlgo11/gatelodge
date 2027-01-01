@@ -42,4 +42,22 @@ test("text in the portal can be read on every ground, whatever the organization'
   expect(tints).toHaveLength(6);
   for (const [, tint = ""] of tints) expect(contrast("#ffffff", tint)).toBeGreaterThanOrEqual(4.5);
 });
+test("W5-8 text on the card of an application can be read, whatever the color of its brand", async () => {
+  const [base, css] = [await read("base.css"), await read("portal.css")];
+  const glow = /\n\.glow \{[^}]*\}/.exec(css)?.[0] ?? "";
+  const share = Number(/opacity: ([0-9.]+)/.exec(glow)?.[1]);
+  expect(share).toBeGreaterThan(0);
+  const [pane, ink, quiet] = ["pane-solid", "ink", "quiet"].map((name) => both(base, name)) as [
+    Pair,
+    Pair,
+    Pair,
+  ];
+  // The worst brand is black on light and white on dark, as strong as it is at the edge.
+  for (const [scheme, brand] of [
+    [0, "#000000"],
+    [1, "#ffffff"],
+  ] as const)
+    for (const text of [ink, quiet])
+      expect(contrast(text[scheme], over(pane[scheme], brand, share))).toBeGreaterThanOrEqual(4.5);
+});
 type Pair = readonly [string, string];

@@ -62,6 +62,8 @@ describe("W5-8 the icon of an application", () => {
     const page = async (icons: string[]) =>
       String(await appsPage(shell, [app], () => null, new Set(icons)));
     expect(await page(["wiki"])).toContain('<img class="tile" src="/icons/wiki" alt="" />');
+    expect(await page(["wiki"])).toContain('<img class="glow" src="/icons/wiki" alt="" />');
+    expect(await page([])).not.toContain("glow");
     expect(await page([])).toMatch(/<span class="tile tint-\d" aria-hidden="true">W</);
   });
 });

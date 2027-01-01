@@ -56,6 +56,8 @@ People see the applications they can open, and what each one learns about them. 
 - A name from [Simple Icons](https://simpleicons.org), such as `icon: grafana`. It is the last part of the icon's address there, in small letters. The icons come with Gatelodge, and are drawn in white on the color of the brand, or in black if that is very light. Newer ones come with later versions.
 - The name of an SVG, PNG or WebP file of at most 256 KB, such as `icon: wiki.svg`. Square ones look best.
 
+The card takes on the color of the brand, or that of the top left corner of your own image.
+
 With Helm, put all the files into one ConfigMap. Together they have to stay below 1 MiB:
 
 ```sh
