@@ -3,6 +3,7 @@ import { isPlain } from "../../iam/src/plain.ts";
 import { OPERATORS, type Operator } from "../../iam/src/selectors.ts";
 import { question } from "./files.ts";
 import type { Node } from "./rules.ts";
+import type { Given, Work } from "./work.ts";
 
 // What the page may send. Every request brings the whole draft, because the server keeps none.
 
@@ -63,3 +64,29 @@ export const requests = {
   /** Without cases it only says which there are. */
   cases: z.strictObject({ files, own: z.array(own).max(500).exactOptional() }),
 };
+
+/** A few deep or wide ones would make the schema need far more than they are long. */
+const MAX_DEPTH = 100;
+const MAX_VALUES = 50_000;
+function isSmall(value: unknown): boolean {
+  let values = 0;
+  const walk = (one: unknown, depth: number): boolean => {
+    if (++values > MAX_VALUES || depth > MAX_DEPTH) return false;
+    return (
+      typeof one !== "object" || !one || Object.values(one).every((inner) => walk(inner, depth + 1))
+    );
+  };
+  return walk(value, 0);
+}
+/** Null if it is not what the page sends. Only for a job, because this too can need much memory. */
+export function readRequest(name: Work, text: string): Given | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const schema: z.ZodType<unknown> = requests[name];
+  const read = isSmall(value) ? schema.safeParse(value) : undefined;
+  return read?.success ? (read.data as Given) : null;
+}

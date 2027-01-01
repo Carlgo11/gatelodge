@@ -359,3 +359,21 @@ test("P3-3 cases of one's own are kept in the files", async () => {
   const other = [...files, { name: "cases_test.yaml", text: "name: theirs" }];
   expect(await ask({ files: other, own })).toEqual({ refused: expect.any(String) });
 });
+
+test("P3-5 a small request that is hard to check takes no memory of the server", async () => {
+  const { signIn, post } = start();
+  const session = await signIn();
+  const group = (of: unknown[]) => ({ type: "all", of });
+  let when = Array(50).fill(group(Array(50).fill(0)));
+  for (let n = 0; n < 130; n++) when = [group(when)];
+  const rules = [{ place: {}, when }];
+  const change = { type: "rules", kind: "application", action: "open", rules };
+  // The most this process has ever had, from now on.
+  await Bun.write("/proc/self/clear_refs", "5");
+  const most = async () =>
+    Number(/VmHWM:\s+(\d+)/.exec(await Bun.file("/proc/self/status").text())?.[1]) / 1024;
+  const before = await most();
+  const refused = await post("/api/change", { files, change }, session);
+  expect([refused.status, (await refused.json()).error]).toEqual([400, "invalid_request"]);
+  expect((await most()) - before).toBeLessThan(200);
+});

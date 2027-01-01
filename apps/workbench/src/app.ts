@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { z } from "zod";
 import { type relyingParty, SignInFailed, type Transaction } from "../../demo/src/relying-party.ts";
 import type { Catalog } from "../../iam/src/policy-catalog.ts";
 import type { Brand } from "../../iam/src/web/branding.ts";
@@ -102,13 +101,6 @@ async function textOf(request: Request): Promise<string | null> {
     }
   } finally {
     clearTimeout(timer);
-  }
-}
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
   }
 }
 /** In parts, as fast as they are taken. Says when nothing of it is held any more. */
@@ -251,10 +243,7 @@ export function createWorkspace(options: Options) {
           done();
           return c.json({ error: "too_large" }, 413);
         }
-        const schema: z.ZodType<unknown> = requests[name];
-        const given = schema.safeParse(parsed(text));
-        if (!given.success) throw new Rejected(400, "invalid_request");
-        const answer = await work.perform(name, given.data, c.req.raw.signal);
+        const answer = await work.perform(name, text, c.req.raw.signal);
         return c.body(sending(answer, done), 200, { "content-type": "application/json" });
       } catch (error) {
         done();

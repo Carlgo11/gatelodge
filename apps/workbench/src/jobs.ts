@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Catalog } from "../../iam/src/policy-catalog.ts";
 import { Rejected } from "../../iam/src/web/errors.ts";
 import type { Limits } from "./simulate.ts";
-import type { Given, Work } from "./work.ts";
+import type { Work } from "./work.ts";
 
 // Files of strangers can take long to read and need much memory, in ways nobody thought of. So each
 // piece of work is a process that can be stopped, with Cerbos in it, and a folder that is deleted.
@@ -89,7 +89,7 @@ interface Around {
 }
 async function run(
   name: Work,
-  given: Given,
+  request: string,
   around: Around,
   signal?: AbortSignal,
 ): Promise<string> {
@@ -101,7 +101,7 @@ async function run(
       {
         cwd: import.meta.dir,
         env: { PATH: process.env.PATH ?? "", TMPDIR: folder },
-        stdin: new Blob([JSON.stringify({ name, given, around })]),
+        stdin: new Blob([JSON.stringify({ name, request, around })]),
         stdout: "pipe",
         stderr: "ignore",
         maxBuffer: MAX_ANSWER,
@@ -122,7 +122,12 @@ async function run(
       const [out] = await Promise.all([new Response(program.stdout).text(), program.exited]);
       if (program.signalCode || program.exitCode !== 0)
         return JSON.stringify({ refused: TOO_LONG });
-      const { answer, failed } = JSON.parse(out) as { answer?: object; failed?: string };
+      const { answer, failed, invalid } = JSON.parse(out) as {
+        answer?: object;
+        failed?: string;
+        invalid?: true;
+      };
+      if (invalid) throw new Rejected(400, "invalid_request");
       if (!answer) throw Object.assign(new Error(), { name: failed ?? "unknown" });
       return JSON.stringify(answer);
     } finally {
@@ -141,8 +146,8 @@ export function jobs(around: Around) {
   return {
     /** Before anything of a request is read, because that takes memory too. */
     hold: (name: Work, who: string) => people[LANE[name]](who),
-    /** The answer as JSON. */
-    perform: (name: Work, given: unknown, signal?: AbortSignal) =>
-      lanes[LANE[name]](() => run(name, given as Given, around, signal), signal),
+    /** The answer as JSON. The request is read only there. */
+    perform: (name: Work, request: string, signal?: AbortSignal) =>
+      lanes[LANE[name]](() => run(name, request, around, signal), signal),
   };
 }
