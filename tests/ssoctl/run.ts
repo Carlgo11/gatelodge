@@ -1,5 +1,6 @@
 // U1-5 to U1-7: the built program, with the real Helm and kubectl, against disposable clusters. All but
 // one enforce network policies. Without the name of a part, all of them run.
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   build as buildImage,
@@ -294,6 +295,8 @@ async function ready(cluster: Cluster, tools: Tools) {
   step("the cluster is up");
   const { digest, roles } = await prepare(cluster, tools);
   const folder = join(tools.folder, "cluster");
+  // An earlier part may have left its applications there.
+  await rm(folder, { recursive: true, force: true });
   equal((await ctl(tools, ["init", folder])).code, 0, "init");
   const image = { repository: `${cluster.name}/gatelodge`, digest };
   await fillIn(folder, { ...SETTINGS, image });
