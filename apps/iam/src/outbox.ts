@@ -28,10 +28,15 @@ export async function enqueue(tx: Tx, at: Date, { type, ...payload }: Work): Pro
       VALUES (${type}, ${JSON.stringify(payload)}::text::jsonb, ${at}, ${due})`;
 }
 
-/** Once is enough, because by then the browser has long returned. */
+/**
+ * Once is enough, because it waits until the browser can no longer return. The same answer given
+ * again adds nothing: the issuer takes one only while the first entry still waits.
+ */
 export async function enqueueLater(tx: Tx, at: Date, due: Date, { type, ...payload }: Later) {
+  const earliest = after(at, LATEST_RETURN);
   await tx`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
-    VALUES (${type}, ${JSON.stringify(payload)}::text::jsonb, ${at}, ${due})`;
+    VALUES (${type}, ${JSON.stringify(payload)}::text::jsonb, ${at}, ${due > earliest ? due : earliest})
+    ON CONFLICT DO NOTHING`;
 }
 
 /** Offline role only. Gives failed work another full round of attempts. Returns how much. */

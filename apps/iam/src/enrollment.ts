@@ -532,11 +532,13 @@ export async function eraseWithin(
   principalId: string,
 ): Promise<void> {
   await requireActiveOwner(tx, actorId, now);
-  // Ending all access deletes what the issuer keeps of a name and address, but only once it is done.
-  const [kept] = await tx`SELECT 1 FROM iam.deliveries WHERE principal = ${principalId}
-      AND event_type = 'principal.access_ended' AND NOT delivered
-      AND EXISTS (SELECT 1 FROM iam.deliveries WHERE principal = ${principalId}
-        AND event_type = 'consent.ended') LIMIT 1`;
+  // Each sign-in with a name or address leaves them at the issuer, which may store them up to eleven
+  // minutes later. They are gone once that consent was ended, or everything of the person after that.
+  const [kept] = await tx`SELECT 1 FROM iam.deliveries c WHERE c.principal = ${principalId}
+      AND c.event_type = 'consent.ended' AND NOT c.delivered
+      AND NOT EXISTS (SELECT 1 FROM iam.deliveries e WHERE e.principal = ${principalId}
+        AND e.event_type = 'principal.access_ended'
+        AND e.delivered_at >= c.created_at + interval '11 minutes') LIMIT 1`;
   if (kept) throw new Refused("issuer_remembers");
   const name = `Erased person ${principalId.slice(0, 8)}`;
   const [erased] = await tx`UPDATE iam.principals SET display_name = ${name}, email = ${ERASED},

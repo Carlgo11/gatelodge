@@ -221,6 +221,54 @@ describe("CL4 what the issuer keeps is deleted", () => {
     expect(await deliverAll()).toEqual([`consent-${count}`]);
   });
 
+  test("one that ends before the browser can have returned waits for that", async () => {
+    await member();
+    const session = await people(db).login(w.robin.key);
+    const [{ ends }] = await db.root`SELECT max(absolute_expires_at) AS ends FROM iam.sessions
+      WHERE principal_id = ${w.robin.id}`;
+    await db.root`UPDATE iam.sessions SET idle_expires_at = absolute_expires_at`;
+    db.clock.advance(ends.getTime() - db.clock.now().getTime() - 2000);
+    const protection = {
+      codeChallenge: "late",
+      hasNonce: true,
+      request: "late",
+      consentId: "late",
+    };
+    const again = () =>
+      openApplication(db.runtime, w.policy, session, "wiki", undefined, true, protection);
+    expect((await again()).decision.outcome).toBe("allow");
+    // The same page once more adds nothing.
+    await again();
+    expect(await db.count("outbox", "event_type = 'consent.ended'")).toBe(1);
+    db.clock.advance(10 * 60_000);
+    expect(await deliverAll()).toEqual([]);
+    db.clock.advance(60_000);
+    expect(await deliverAll()).toEqual(["late"]);
+  });
+
+  test("whatever waits to be tidied up, ending access goes first", async () => {
+    await db.root`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
+      SELECT 'consent.ended', jsonb_build_object('principalId', ${w.robin.id}::text, 'consentId', 'c' || i),
+        ${db.clock.now()}, ${db.clock.now()} FROM generate_series(1, 20) i`;
+    db.clock.advance(1000);
+    await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "suspended");
+    expect((await deliverAll())[0]).toBe(w.robin.id);
+  });
+
+  test("a deletion that failed blocks erasing only until a later one went through", async () => {
+    await member();
+    await open();
+    await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "removed");
+    await db.root`UPDATE iam.outbox SET failed_at = now(), attempts = 10 WHERE id =
+      (SELECT id FROM iam.outbox WHERE event_type = 'principal.access_ended' ORDER BY due_at LIMIT 1)`;
+    const erase = () =>
+      outcome(db.runtime.sql.begin((tx) => eraseWithin(tx, db.clock.now(), w.boss.id, w.robin.id)));
+    expect(await erase()).toBe("issuer_remembers");
+    db.clock.advance(12 * 60_000);
+    await deliverAll();
+    expect(await erase()).toBe("succeeded");
+  });
+
   test("a person is erased only after the issuer forgot them", async () => {
     await member();
     await open();

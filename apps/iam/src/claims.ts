@@ -13,22 +13,34 @@ export const MOST_ROLES = 20;
 
 /** The protocol's own names, and those of the issuer. */
 const PROTOCOL =
-  "iss sub aud exp nbf iat jti nonce sid acr amr azp auth_time at_hash c_hash s_hash rat events cnf act may_act scope scp client_id ext email_verified phone_number_verified";
+  "iss sub aud exp nbf iat jti nonce sid acr amr azp auth_time at_hash c_hash s_hash rat events cnf act may_act scope scp client_id ext email_verified verified_email phone_number_verified sub_id sub_jwk typ";
 /** Applications match accounts by these, and names here are not unique. */
-const USER_NAMES = "preferred_username username user_name user nickname login upn uid unique_name";
+const USER_NAMES =
+  "preferred_username username user_name user user_id userid nickname login upn uid oid mail unique_name";
 /** What the standard gives another meaning. */
 const PROFILE =
   "given_name family_name middle_name profile picture website gender birthdate zoneinfo locale phone_number address updated_at";
-const REFUSED = new Set([PROTOCOL, USER_NAMES, PROFILE].flatMap((names) => names.split(" ")));
+/** An empty list counts as true in some languages, and these are in every object. */
+const MISLEADING = "is_admin admin constructor prototype";
+export const REFUSED_NAMES = [PROTOCOL, USER_NAMES, PROFILE, MISLEADING].flatMap((names) =>
+  names.split(" "),
+);
+const NAME = /^[a-z][a-z0-9_]{0,62}$/;
 
 export const claimsSchema = z
-  .record(
-    z
-      .string()
-      .regex(/^[a-z][a-z0-9_]{0,62}$/)
-      .refine((name) => !REFUSED.has(name), "is not a name a claim can have here"),
-    z.enum(SOURCES),
-  )
+  .unknown()
+  .superRefine((given, context) => {
+    // A record leaves out a name such as "__proto__" without a word, so names are looked at first.
+    for (const name of typeof given === "object" && given ? Object.keys(given) : [])
+      if (!NAME.test(name) || REFUSED_NAMES.includes(name))
+        context.addIssue({
+          code: "custom",
+          message: "is not a name a claim can have here",
+          // Anything else could be text of any kind.
+          path: NAME.test(name) ? [name] : [],
+        });
+  })
+  .pipe(z.record(z.string(), z.enum(SOURCES)))
   // A display name must never arrive as an address, or an address as a role.
   .refine(
     (claims) =>

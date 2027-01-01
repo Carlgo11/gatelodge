@@ -63,3 +63,14 @@ test("PV12 the service can't change or delete what was noted, and others can't r
   await db.root.unsafe(await undoOf("0026_policy_history.sql"));
   await assertUnprivileged(db.runtime.sql);
 });
+
+test("PV12 starts at the same moment and a cut text add one entry", async () => {
+  const { sql } = db.runtime;
+  const same = { revision: "a_1", digest: "1" };
+  await Promise.all(Array.from({ length: 8 }, () => noteStart(sql, same)));
+  expect(await db.count("policy_starts", "true")).toBe(1);
+  // The cut goes through the middle of a letter.
+  const problem = `${"x".repeat(499)}\u{1f600} and more`;
+  for (let n = 0; n < 3; n++) await noteStart(sql, { problem });
+  expect(await db.count("policy_starts", "true")).toBe(2);
+});

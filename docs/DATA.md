@@ -21,7 +21,7 @@ IAM keeps everything in one PostgreSQL database, in the schema `iam`. It needs P
 | `changes` | Changes an owner prepared: request, shown effects, expiry and time made. Never an invitation code |
 | `audit_events` | Sequence, UTC time, type, actor, target, outcome, reason code, correlation ID and details. Append-only |
 | `policy_starts` | The policy files the login service was started with: version, digest, or what was wrong, the time, and when that version first answered. Nothing about people, and no decision reads it. Kept for good, one row for each change |
-| `outbox`, `deliveries` | The queue of sign-outs for the issuer. The login service can add to it, and reads only the view `deliveries`, which leaves out what was queued |
+| `outbox`, `deliveries` | The queue of what the issuer has to end or forget: sign-outs, and one entry for each sign-in with [claims](integrations/claims.md), with the person's ID. Kept for good, like the audit log. The login service can add to it, and reads only the view `deliveries`, which says for whom and when but not what |
 | `idempotency` | Lets a caller of the group functions repeat a request safely for 24 hours. The portal does not need it |
 
 ## Roles

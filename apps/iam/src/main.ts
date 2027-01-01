@@ -82,7 +82,14 @@ const startedAt = systemRuntime.now();
 noteStart(sql, expected)
   .then(async (id) => {
     await answering.promise;
-    await noteAnswer(sql, id);
+    // Without it the portal would say "never answered" until the next start.
+    for (let left = 10; ; left--)
+      try {
+        return await noteAnswer(sql, id);
+      } catch (error) {
+        if (left === 0) throw error;
+        await Bun.sleep(30_000);
+      }
   })
   .catch((error) => log({ warning: "The policy history was not written", failure: error?.name }));
 // Applications get their own connections, so a flood of checks cannot hold up sign-in.

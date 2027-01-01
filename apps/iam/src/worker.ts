@@ -69,9 +69,14 @@ export async function deliverNext(
   const now = runtime.now();
   const [work] = await sql`UPDATE iam.outbox
     SET attempts = attempts + 1, due_at = ${after(now, LEASE)}
-    WHERE id = (SELECT id FROM iam.outbox
-      WHERE delivered_at IS NULL AND failed_at IS NULL AND due_at <= ${now}
-      ORDER BY due_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+    WHERE id = coalesce(
+      -- What ends access comes before what only tidies up, however much of that waits.
+      (SELECT id FROM iam.outbox WHERE event_type <> 'consent.ended'
+        AND delivered_at IS NULL AND failed_at IS NULL AND due_at <= ${now}
+        ORDER BY due_at LIMIT 1 FOR UPDATE SKIP LOCKED),
+      (SELECT id FROM iam.outbox
+        WHERE delivered_at IS NULL AND failed_at IS NULL AND due_at <= ${now}
+        ORDER BY due_at LIMIT 1 FOR UPDATE SKIP LOCKED))
     RETURNING id, event_type, payload, attempts`;
   if (!work) return "idle";
   const record = async (result: "delivered" | "retry" | "failed", outcome: string) => {

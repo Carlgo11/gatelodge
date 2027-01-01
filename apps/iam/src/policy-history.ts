@@ -16,20 +16,25 @@ const SHOWN = 10;
 
 /** A restart with the same files adds nothing. Returns the row that stands for them. */
 export async function noteStart(sql: SQL, start: Start): Promise<string> {
-  const problem = "problem" in start ? start.problem.slice(0, LONGEST_PROBLEM) : null;
+  const problem =
+    "problem" in start ? start.problem.slice(0, LONGEST_PROBLEM).toWellFormed() : null;
   const { revision, digest } = "problem" in start ? { revision: null, digest: null } : start;
-  const [latest] = await sql`SELECT id, revision, digest, problem FROM iam.policy_starts
-    ORDER BY id DESC LIMIT 1`;
-  if (
-    latest &&
-    latest.revision === revision &&
-    latest.digest === digest &&
-    latest.problem === problem
-  )
-    return latest.id;
-  const [added] = await sql`INSERT INTO iam.policy_starts (revision, digest, problem)
-    VALUES (${revision}, ${digest}, ${problem}) RETURNING id`;
-  return added.id;
+  return sql.begin(async (tx) => {
+    // Another one may start at the same time.
+    await tx`SELECT pg_advisory_xact_lock(hashtext('iam-policy-starts'))`;
+    const [latest] = await tx`SELECT id, revision, digest, problem FROM iam.policy_starts
+      ORDER BY id DESC LIMIT 1`;
+    if (
+      latest &&
+      latest.revision === revision &&
+      latest.digest === digest &&
+      latest.problem === problem
+    )
+      return latest.id;
+    const [added] = await tx`INSERT INTO iam.policy_starts (revision, digest, problem)
+      VALUES (${revision}, ${digest}, ${problem}) RETURNING id`;
+    return added.id;
+  });
 }
 
 export async function noteAnswer(sql: SQL, id: string): Promise<void> {
