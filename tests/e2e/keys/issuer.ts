@@ -56,7 +56,12 @@ export async function throughIssuer(start: string): Promise<string> {
           ? { subject: SUBJECT, acr: "urn:sso:probe", amr: ["user"] }
           : {
               grant_scope: ["openid"],
-              session: { id_token: { "urn:sso:session_ref": REFERENCE } },
+              session: {
+                id_token: {
+                  ...{ name: "Robin", email: "robin@example.test", email_verified: false },
+                  "urn:sso:session_ref": REFERENCE,
+                },
+              },
             };
       const path = `/oauth2/auth/requests/${kind}/accept?${kind}_challenge=`;
       const accepted = await admin("PUT", `${path}${encodeURIComponent(challenge)}`, answer);
