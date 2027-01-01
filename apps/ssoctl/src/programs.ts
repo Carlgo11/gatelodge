@@ -88,6 +88,8 @@ export async function run(
 ): Promise<Ran> {
   const enough = guard?.enough;
   const child = Bun.spawn([need(program), ...args], {
+    // Helm prefers a path in the current folder that is named like the address.
+    ...(args.some((arg) => arg.startsWith("oci://")) ? { cwd: "/" } : {}),
     stdin: typeof input === "string" ? Buffer.from(input) : (input ?? "ignore"),
     stdout: "pipe",
     stderr: "pipe",

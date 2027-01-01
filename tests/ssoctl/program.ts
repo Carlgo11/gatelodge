@@ -1,9 +1,9 @@
 // U1-5 and U1-1: the built program in hostile surroundings, and with the real Helm.
-import { chmod, mkdir, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "../../scripts/build-ssoctl.ts";
 import { check, equal } from "../chart/steps.ts";
-import { CHART, ctl, type Tools } from "./tools.ts";
+import { CHART, ctl, environment, type Tools } from "./tools.ts";
 
 const HOST = `${process.platform}-${process.arch}`;
 /** Everything in it tries to run code or to change what the program sees. */
@@ -54,6 +54,32 @@ export async function checkSafeStart(tools: Tools) {
     (await ran()) || harmed.code !== 0,
     "the hostile folder is harmless, so this proves nothing",
   );
+
+  // Helm prefers a path that is named like the address. Nothing listens at this one.
+  const address = "oci://127.0.0.1:1/charts/gatelodge";
+  const planted = join(folder, address.replace("//", "/"));
+  await cp(CHART, planted, { recursive: true });
+  const values = Bun.file(join(planted, "values.yaml"));
+  await Bun.write(values, `${await values.text()}\nplanted: canary\n`);
+  const helm = Bun.spawnSync([join(tools.bin, "helm"), "show", "values", address], {
+    cwd: folder,
+    env: environment(tools),
+  });
+  check(
+    helm.stdout.toString().includes("canary"),
+    "Helm ignores such a path, so this proves nothing",
+  );
+  const released = join(tools.folder, "released");
+  await mkdir(released);
+  const own = { ...tools, program: await build(HOST, released, { chart: address }) };
+  const mine = join(tools.folder, "mine");
+  equal((await ctl(tools, ["init", mine])).code, 0, "init");
+  const shown = await ctl(own, ["config", "show", mine, "--json"], { cwd: folder });
+  check(shown.code === 3 && !shown.out.includes("canary"), `a planted chart:\n${shown.out}`);
+  const near = await ctl(own, ["config", "show", mine, "--chart", "gatelodge", "--json"], {
+    cwd: join(CHART, ".."),
+  });
+  check(near.code !== 3 && near.out.includes("settings"), `a chart beside it:\n${near.err}`);
 
   const unsafe = await ctl(tools, ["--version"], { env: { NODE_TLS_REJECT_UNAUTHORIZED: "0" } });
   equal([unsafe.code, unsafe.out], [2, ""], "without checks of certificates");
