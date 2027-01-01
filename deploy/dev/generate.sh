@@ -125,6 +125,7 @@ JSON
 staging=d0000000-0000-4000-8000-000000000001
 production=d0000000-0000-4000-8000-000000000002
 elsewhere=d0000000-0000-4000-8000-000000000003
+role=d0000000-0000-4000-8000-000000000004
 cat >applications.json <<JSON
 [
   {
@@ -148,8 +149,12 @@ cat >applications.json <<JSON
     "clientId": "other",
     "name": "Other",
     "policy": { "absoluteMinutes": 60, "idleMinutes": 15 },
-    "resources": [{ "id": "$elsewhere", "kind": "project", "key": "elsewhere", "label": "Elsewhere" }],
-    "actions": { "project": ["read", "deploy"] }
+    "claims": { "name": "name", "email": "email", "groups": "roles" },
+    "resources": [
+      { "id": "$elsewhere", "kind": "project", "key": "elsewhere", "label": "Elsewhere" },
+      { "id": "$role", "kind": "role", "key": "admin", "label": "Administrator" }
+    ],
+    "actions": { "project": ["read", "deploy"], "role": ["hold"] }
   }
 ]
 JSON

@@ -55,6 +55,35 @@ test("O01 O02 one passkey opens two applications, each with its own session", as
   expect(await silent(page, DEMO)).toBe("login_required");
 });
 
+test("CL5 an application learns what its entry says, in the signed token only, and another learns nothing", async ({
+  page,
+}) => {
+  const me = await newcomer(page);
+  const groupId = me.otherGroup ?? "";
+  const role = await steward("role", { groupId, version: me.otherVersion ?? "" });
+  await page.goto(`${OTHER}/auth/login`);
+  await passkey(page).click();
+  await expect(page.locator("#state")).toHaveText("Signed in");
+  const told = () => page.locator("[data-claim]").allTextContents();
+  const person = [
+    `name: ${JSON.stringify(me.username)}`,
+    `email: ${JSON.stringify(`${me.username}@example.test`)}`,
+    "email_verified: false",
+  ];
+  expect(await told()).toEqual([...person, 'groups: ["admin"]']);
+  await page.goto(`${DEMO}/auth/login`);
+  await expect(page.locator("#state")).toHaveText("Signed in");
+  expect(await told()).toEqual([]);
+
+  // A role that was taken away is gone at the next sign-in, also a silent one, as an empty list.
+  await steward("revoke", { groupId, version: role.version ?? "", grantId: role.grantId ?? "" });
+  await page.goto(`${OTHER}/auth/login?silent=1`);
+  await expect(page.locator("#state")).toHaveText("Signed in");
+  expect(await told()).toEqual([...person, "groups: []"]);
+  await page.goto(ID);
+  await expect(page.getByText("Gets your name, email address and roles in it")).toBeVisible();
+});
+
 test("O01 a callback works once and only in the browser that started it", async ({
   page,
   browser,

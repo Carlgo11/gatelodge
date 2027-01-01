@@ -80,6 +80,11 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | A04 | CI | Scan redacted app/proxy logs, audit, errors and retained CI artifacts for synthetic canaries. No bearer strings or raw credential material escape. |
 | A05 | DB | A change record is deleted a year after the change was made, or 90 days after one that nobody confirmed ran out. Only the worker can delete one. It cannot read what the record says, and the database refuses an earlier deletion. |
 | A06 | DB/E2E | An owner can erase the name and address of a removed person, and only of a removed one. The account and its audit entries stay without them. |
+| CL1 | Unit | The catalog can send only a name, an address and roles, each under a name that fits. Names of the protocol and names that applications match accounts by are refused. Roles need resources, 20 at most. The portal gets nothing. |
+| CL2 | DB | The ID token gets what the entry says at that moment, an address always as unproved. Roles are those held and allowed now. No role is an empty list. Without an answer about a role there is no sign-in. The audit log has names of claims and IDs of roles, never a value. |
+| CL3 | DB | Only the offline role changes what an application gets, on the record. Whoever invites somebody or changes an address sees which applications get it, and whether a removed person had it. |
+| CL4 | DB | What the issuer keeps of a sign-in is deleted when that sign-in can no longer be used. A removed person is erased only after the issuer forgot them. |
+| CL5 | E2E | With Hydra, an application gets its claims in the signed ID token and another gets none. A role that was taken away is gone at the next sign-in. Hydra's database has no name left once the worker is done, and an unknown consent is no failure. |
 | O01 | Protocol | Code flow succeeds. Wrong state, nonce, issuer, audience, signature, redirect, verifier or reused code fails at the relevant component. |
 | O02 | E2E | Two first-party clients reuse eligible SSO. Each gets only its own claims. A silent request without eligible evidence fails without a prompt or loop. |
 | O03 | Protocol | Explicit login and zero max age require new authentication. Reused sessions never manufacture fresh evidence. Stale remembered consent cannot restore a revoked grant. |

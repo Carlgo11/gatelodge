@@ -70,6 +70,17 @@ const actions: Record<string, (input: Record<string, string>) => Promise<object>
     await addGrant(runtime, command(), { ...on, permission: "project.deploy", resourceId: id });
     return {};
   },
+  /** Makes the group administrators in the other application. */
+  async role({ groupId = "", version = "" }) {
+    const [{ id }] = await runtime.sql`SELECT id FROM iam.resources WHERE kind = 'role'`;
+    const on = { groupId, version: Number(version), reason, validFrom: new Date() };
+    const added = await addGrant(runtime, command(), {
+      ...on,
+      permission: "role.hold",
+      resourceId: id,
+    });
+    return { grantId: added.id, version: String(added.version) };
+  },
   revoke: ({ groupId = "", version = "", grantId = "" }) =>
     revokeGrant(runtime, command(), { groupId, version: Number(version), reason, grantId }),
   /** Owners are otherwise made offline only, so this uses that role. */

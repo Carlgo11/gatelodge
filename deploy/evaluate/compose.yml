@@ -42,7 +42,7 @@ services:
       - source: files
         target: /repo/files
     environment:
-      ISSUED_WITH: ccd674ede0bd60a8
+      ISSUED_WITH: 1fa8e7c1bff347ba
       DAYS: "30"
     volumes:
       - postgres-files:/volumes/postgres-files:nocopy
@@ -866,6 +866,7 @@ configs:
       staging=d0000000-0000-4000-8000-000000000001
       production=d0000000-0000-4000-8000-000000000002
       elsewhere=d0000000-0000-4000-8000-000000000003
+      role=d0000000-0000-4000-8000-000000000004
       cat >applications.json <<JSON
       [
         {
@@ -889,8 +890,12 @@ configs:
           "clientId": "other",
           "name": "Other",
           "policy": { "absoluteMinutes": 60, "idleMinutes": 15 },
-          "resources": [{ "id": "$$elsewhere", "kind": "project", "key": "elsewhere", "label": "Elsewhere" }],
-          "actions": { "project": ["read", "deploy"] }
+          "claims": { "name": "name", "email": "email", "groups": "roles" },
+          "resources": [
+            { "id": "$$elsewhere", "kind": "project", "key": "elsewhere", "label": "Elsewhere" },
+            { "id": "$$role", "kind": "role", "key": "admin", "label": "Administrator" }
+          ],
+          "actions": { "project": ["read", "deploy"], "role": ["hold"] }
         }
       ]
       JSON

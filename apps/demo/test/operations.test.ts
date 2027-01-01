@@ -30,7 +30,7 @@ const app = createDemo({
   confirm: "https://id.example.test/confirm",
   party: {
     begin: async () => ({ url: "https://issuer.example.test/", transaction: {} }),
-    finish: async () => ({ subject: "someone", reference: `r${next++}` }),
+    finish: async () => ({ subject: "someone", about: {}, reference: `r${next++}` }),
   } as never,
   iam: iamClient({ origin: `http://127.0.0.1:${iam.port}`, tls: { ca: "", cert: "", key: "" } }),
 });

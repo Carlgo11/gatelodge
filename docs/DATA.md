@@ -64,6 +64,12 @@ Migration 0026 brought these:
 |---|---|---|
 | `iam_runtime` | `policy_starts` | Read it, add a row, and set once when its version answered. The database sets the time of the start. No other change, no deleting |
 
+Migration 0027 brought one, for the offline role:
+
+| Role | On | May |
+|---|---|---|
+| `iam_operator` | `applications.claims` | Set what an application learns about people. Never anything for the portal |
+
 Since 0024 a new grant on a resource of a removed application is refused for every role. One that is written at the same moment as the removal can remain. It opens nothing, and removing again ends it. The service itself waits for a removal and refuses.
 
 The login service and the worker compare the rights they hold with a list in `database.ts` and refuse to start if they hold more. A migration that grants a right must extend that list, so every new right is reviewed twice.
@@ -101,6 +107,7 @@ Nothing else is deleted with age. Keep this in mind before adding real people:
 
 - The audit log keeps reasons, and which fields of a person changed. It shows people under their current names.
 - A removed person's name and address stay in `principals` until an owner erases them on that person's page. The account stays under a neutral name, because the audit log refers to it. Erasing does not reach change records, which go with age, or anything typed as a reason or as the name of a group.
+- **Hydra's database holds the name, the address and the roles** of each sign-in to an application that [gets them](integrations/claims.md#where-the-values-stay), readable, until the worker has ended that consent. So a removed person can be erased only after that.
 - Values that an application asked someone to confirm stay in `operations`.
 - Backups keep deleted records and erased names until the backups are removed. After [a restore](operations/backup-restore.md#restore), erase the same people again.
 

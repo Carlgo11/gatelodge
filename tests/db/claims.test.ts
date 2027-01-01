@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openApplication, type Policy } from "../../apps/iam/src/access.ts";
-import { eraseWithin } from "../../apps/iam/src/enrollment.ts";
+import { prepareChange } from "../../apps/iam/src/changes.ts";
+import { eraseWithin, invite } from "../../apps/iam/src/enrollment.ts";
 import { PolicyUnavailable } from "../../apps/iam/src/policy.ts";
 import { applyCatalog, registerApplication } from "../../apps/iam/src/registry.ts";
 import { takeOutOfService } from "../../apps/iam/src/sessions.ts";
@@ -8,7 +9,7 @@ import { deliverNext } from "../../apps/iam/src/worker.ts";
 import { freshDatabase, outcome } from "./database.ts";
 import { people } from "./people.ts";
 import { undoOf } from "./undo.ts";
-import { world } from "./world.ts";
+import { PORTAL, world } from "./world.ts";
 
 const ROLES = ["admin", "editor"].map((key) => ({ kind: "role", key, label: key }));
 const ALL = { name: "name", email: "email", groups: "roles" } as const;
@@ -167,6 +168,32 @@ describe("CL3 only the catalog says what is sent", () => {
     ).rejects.toThrow("administration_gets_no_claims");
     await db.root.unsafe(await undoOf("0027_claims.sql"));
   });
+});
+
+test("CL3 whoever gives somebody an address sees where it goes, and whether it was used before", async () => {
+  await registerApplication(db.operator, PORTAL);
+  const { reference } = await w.open(w.boss.key, "admin");
+  const effects = async (type: string, input: object) =>
+    (await prepareChange(db.runtime, reference, type, input)).effects.about;
+  const sam = { email: "Sam@example.test", displayName: "Sam", kind: "member" };
+  const invited = await effects("person.invite", sam);
+  expect(invited.receivers).toBe("Wiki");
+  expect(invited.usedBefore).toBeUndefined();
+
+  const [{ email }] = await db.root`SELECT email FROM iam.principals WHERE id = ${w.robin.id}`;
+  await takeOutOfService(db.runtime, w.boss.id, w.robin.id, "removed");
+  const again = await effects("person.invite", { ...sam, email: email.toUpperCase() });
+  expect(again.usedBefore).toContain("removed");
+  const kim = { email: "kim@example.test", displayName: "Kim", kind: "member" } as const;
+  const { principalId } = await invite(db.runtime, w.boss.id, kim);
+  const edit = { principalId, displayName: "Kim Two", reason: "Synthetic change" };
+  const edited = await effects("person.edit", { ...edit, email });
+  expect([edited.receivers, edited.usedBefore]).toEqual(["Wiki", again.usedBefore]);
+  expect((await effects("person.edit", { ...edit, email: kim.email })).receivers).toBeUndefined();
+
+  await db.operator
+    .sql`UPDATE iam.applications SET claims = '{"name":"name"}' WHERE client_id = 'wiki'`;
+  expect((await effects("person.invite", sam)).receivers).toBeUndefined();
 });
 
 describe("CL4 what the issuer keeps is deleted", () => {

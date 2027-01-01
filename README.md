@@ -57,11 +57,11 @@ A plain server without Kubernetes is possible, but there is no guide for the who
 
 ## Will my application work?
 
-It must use OpenID Connect with PKCE and a client secret, and be content with a permanent ID instead of a name or an address. [Compatibility](docs/integrations/compatibility.md) says what was tested and what does not work.
+It must use OpenID Connect with PKCE and a client secret, and accept a permanent ID as the way to recognize people. [A name, an address and roles](docs/integrations/claims.md) can come with it, if you say so for that application. [Compatibility](docs/integrations/compatibility.md) says what was tested and what does not work.
 
 ## What it does not do
 
-- Names, email addresses or groups in tokens, refresh tokens, or back-channel logout. An application that only speaks OIDC [notices a change at its next sign-in](docs/integrations/requirements.md#limits-of-clients-that-only-speak-oidc).
+- Proved email addresses, memberships of groups in tokens, refresh tokens, or back-channel logout. An application that only speaks OIDC [notices a change at its next sign-in](docs/integrations/requirements.md#limits-of-clients-that-only-speak-oidc).
 - SAML, LDAP, or sign-in through another identity provider.
 - Administrators with limited rights. There are owners and everybody else.
 - Email. It sends none.
@@ -75,7 +75,7 @@ It must use OpenID Connect with PKCE and a client secret, and be content with a 
 |---|---|
 | Look at it | [Try it out](docs/getting-started/evaluate.md) |
 | Install it | [Kubernetes](docs/deployment/install.md) · [plain Helm and GitOps](docs/deployment/gitops.md) · [upgrade and roll back](docs/deployment/upgrade.md) |
-| Connect an application | [The first one](docs/getting-started/first-application.md) · [compatibility](docs/integrations/compatibility.md) · [what an application must do](docs/integrations/requirements.md) · [live checks and step-up](docs/integrations/check-api.md) |
+| Connect an application | [The first one](docs/getting-started/first-application.md) · [compatibility](docs/integrations/compatibility.md) · [what an application must do](docs/integrations/requirements.md) · [names, addresses and roles](docs/integrations/claims.md) · [live checks and step-up](docs/integrations/check-api.md) |
 | Manage it | [People and access](docs/administration/people.md) · [applications](docs/administration/applications.md) · [the portal](docs/administration/portal.md) · [your own policies](docs/administration/policies.md) · [branding](docs/administration/branding.md) |
 | Operate it | [Back up and restore](docs/operations/backup-restore.md) · [certificates and keys](docs/operations/certificates.md) · [metrics](docs/operations/metrics.md) · [`ssoctl`](docs/operations/ssoctl.md) · [operator commands](docs/operations/operator.md) |
 | Find out what is wrong | [Troubleshooting](docs/operations/troubleshooting.md) |

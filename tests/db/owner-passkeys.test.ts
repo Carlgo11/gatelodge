@@ -12,7 +12,7 @@ import { resolveSession, resumeWithin, takeOutOfService } from "../../apps/iam/s
 import { SoftAuthenticator } from "./authenticator.ts";
 import { connect, freshDatabase, outcome } from "./database.ts";
 import { people } from "./people.ts";
-import { undoOf } from "./undo.ts";
+import { undoSince } from "./undo.ts";
 
 const FIRST = { email: "owner@example.test", displayName: "Owner" };
 const SECOND = { email: "second@example.test", displayName: "Second" };
@@ -376,12 +376,13 @@ describe("W2-4 owners with fewer than a raised number", () => {
 describe("W2-5 the update from 0024", () => {
   /** Takes the migration back, does something, and makes it again. */
   const across = async (before: () => Promise<unknown>) => {
-    await db.root.unsafe(await undoOf("0025_owner_passkeys.sql"));
+    const { sql, names } = await undoSince("0025_owner_passkeys.sql");
+    await db.root.unsafe(sql);
     await before();
     const [{ name }] = await db.root`SELECT current_database() AS name`;
     const migrator = await connect("iam_migrate", name, 1);
     try {
-      expect(await migrate(migrator, MIGRATIONS)).toEqual(["0025_owner_passkeys.sql"]);
+      expect(await migrate(migrator, MIGRATIONS)).toEqual(names);
     } finally {
       await migrator.close();
     }

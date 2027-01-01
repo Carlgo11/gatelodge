@@ -1,5 +1,5 @@
 // R01 and R02: a lost database, and every key and certificate replaced, with the guide's commands.
-import { undoOf } from "../db/undo.ts";
+import { undoSince } from "../db/undo.ts";
 import { codeFrom } from "../e2e/terminal.ts";
 import { type Cluster, kubectl, until } from "./cluster.ts";
 import { OWNER, psql, withOperator } from "./setup.ts";
@@ -47,8 +47,7 @@ export async function backUp(cluster: Cluster) {
     REVOKE UPDATE (revoked_at) ON iam.memberships, iam.rp_sessions FROM iam_operator;
     DROP TABLE iam.used_challenges; DROP FUNCTION iam.challenge_is_old(timestamptz);
     ALTER TABLE iam.applications DROP COLUMN nonce;
-    ${await undoOf("0025_owner_passkeys.sql")}
-    ${await undoOf("0024_removal.sql")}
+    ${(await undoSince("0024_removal.sql")).sql}
     DELETE FROM public.iam_migrations WHERE name >= '0021';`;
   await psql(cluster, earlier, "iam");
   const dump = ["pg_dump", "-h", "127.0.0.1", "-U", "postgres", "-Fc", "-f"];

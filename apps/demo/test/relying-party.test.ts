@@ -35,7 +35,7 @@ async function signIn(faults: Faults = {}, change: (url: URL) => void = () => {}
 
 test("O01 a sound answer signs the person in", async () => {
   const { result, url } = await signIn();
-  expect(result).toEqual({ subject: SUBJECT, reference: REFERENCE });
+  expect(result).toEqual({ subject: SUBJECT, reference: REFERENCE, about: {} });
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
     scope: "openid",
     response_type: "code",

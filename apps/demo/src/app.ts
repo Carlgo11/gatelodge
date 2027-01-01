@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { html } from "hono/html";
 import type { Change, Iam } from "./iam.ts";
-import { type relyingParty, SignInFailed, type Transaction } from "./relying-party.ts";
+import { type About, type relyingParty, SignInFailed, type Transaction } from "./relying-party.ts";
 
 interface DemoOptions {
   name: string;
@@ -21,6 +21,7 @@ const SESSION_LIFETIME = 30 * 24 * 60 * 60_000;
 
 interface Session {
   reference: string;
+  about: About;
   /** What this session asked for and has not done, by the operation at IAM. */
   waiting: Map<string, Change & { project: string; version: string }>;
 }
@@ -86,14 +87,17 @@ export function createDemo({ name, origin, projects, confirm, party, iam }: Demo
   app.get("/health", (c) => c.text("ok"));
 
   app.get("/", async (c) => {
-    const reference = sessionOf(c)?.reference;
+    const session = sessionOf(c);
     // Someone opened a page, which counts as use of this application and of nothing else.
-    const info = reference ? await iam.activity(reference) : null;
-    if (!info)
+    const info = session ? await iam.activity(session.reference) : null;
+    if (!session || !info)
       return c.html(page(html`<p id="state">Signed out</p><a href="/auth/login">Sign in</a>`));
     return c.html(
       page(html`<p id="state">Signed in</p>
         <p>Passkey verified <time id="verified">${info.authentication.time}</time></p>
+        ${Object.entries(session.about).map(
+          ([name, value]) => html`<p data-claim="${name}">${name}: ${JSON.stringify(value)}</p>`,
+        )}
         ${
           confirm
             ? Object.keys(projects).map(
@@ -124,14 +128,19 @@ export function createDemo({ name, origin, projects, confirm, party, iam }: Demo
       c.html(page(html`<p id="error">${code}</p><a href="/">Back</a>`), 400);
     if (!transaction) return failed("no_transaction");
     try {
-      const { reference } = await party.finish(new URL(c.req.url).search, transaction);
+      const { reference, about } = await party.finish(new URL(c.req.url).search, transaction);
       const previous = sessions.take(getCookie(c, COOKIES.session));
       // Unreachable from now on. If this fails, its own limits end it at IAM.
       if (previous)
         await iam
           .end(previous.reference)
           .catch(() => console.error(JSON.stringify({ failure: "previous_session" })));
-      setCookie(c, COOKIES.session, sessions.add({ reference, waiting: new Map() }), cookieOptions);
+      setCookie(
+        c,
+        COOKIES.session,
+        sessions.add({ reference, about, waiting: new Map() }),
+        cookieOptions,
+      );
       return c.redirect("/");
     } catch (error) {
       if (error instanceof SignInFailed) return failed(error.code);

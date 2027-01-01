@@ -21,7 +21,7 @@ const app = createDemo({
   projects: {},
   party: {
     begin: async () => ({ url: "https://issuer.example.test/", transaction: {} }),
-    finish: async () => ({ subject: "someone", reference: "r".repeat(43) }),
+    finish: async () => ({ subject: "someone", about: {}, reference: "r".repeat(43) }),
   } as never,
   iam: iamClient({
     origin: `http://127.0.0.1:${iam.port}`,

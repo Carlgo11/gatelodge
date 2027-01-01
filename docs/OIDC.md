@@ -21,11 +21,12 @@ Never put the issuer or the login host behind something that needs this issuer t
 | Passkey revoked | Every session that rests on it | The logins made with it |
 | Suspension, removal, wipe, recovery, or signed out everywhere by an owner | Everything of the person | All logins and consents, which also revokes issued tokens |
 | Signing out of one application | That application's session | Nothing. The SSO session goes on |
+| The longest time of a sign-in has passed | Nothing more, it has ended by itself | The consents given under it, if they held [a name, an address or roles](integrations/claims.md) |
 | Access to one application ended | The next check or sign-in there is denied | Nothing |
 
 The worker tries 10 times over about 36 minutes with growing pauses, then marks the entry as failed. The portal's audit page shows that, and `operator retry-revocations` queues it again. Until delivery Hydra may still remember a login. That gives no access, because IAM requires a live session of its own.
 
-Every entry is delivered again after 11 minutes, because Hydra stores a login only when the browser returns to it. This relies on `login_consent_request` in Hydra's settings being 10 minutes or less, so do not raise it. Someone who is let back in within that time may be asked to sign in once more.
+Every entry but the end of a single consent is delivered again after 11 minutes, because Hydra stores a login only when the browser returns to it. This relies on `login_consent_request` in Hydra's settings being 10 minutes or less, so do not raise it. Someone who is let back in within that time may be asked to sign in once more.
 
 The development configuration lets tokens last five minutes. Nothing there accepts an access token.
 

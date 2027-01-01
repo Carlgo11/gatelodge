@@ -10,9 +10,9 @@ A newer version can behave differently. No application here is tested automatica
 
 ## Tested
 
-Automated tests sign in to the portal and the demo application. Both use `openid-client` 6.9.1.
+Automated tests sign in to the portal and the demo application, also with [a name, an address and roles](claims.md). Both use `openid-client` 6.9.1.
 
-The others were tried once by hand, in December 2026, with the evaluation site in Docker, a private CA with certificate checks on, and Chromium with virtual passkeys. All three need [`nonce: optional`](requirements.md#applications-that-send-no-nonce). None was tried on Kubernetes or with a real device.
+The others were tried once by hand, in December 2026, with the evaluation site in Docker, a private CA with certificate checks on, and Chromium with virtual passkeys. All three need [`nonce: optional`](requirements.md#applications-that-send-no-nonce). None was tried on Kubernetes, with a real device, or with [claims](claims.md), which came later.
 
 | Application | Callback | People there | Known problems |
 |---|---|---|---|
@@ -56,9 +56,10 @@ PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"OAUTH_PKCE_ENABLED":true,"
 
 | Application | What to know | Rests on |
 |---|---|---|
-| Argo CD 3.6.7, web page | Needs `nonce: optional`. Its session is the ID token, so it signs in again every 5 minutes | Tried with Hydra and a copy of this service's checks |
+| Argo CD 3.6.7, web page | Needs `nonce: optional`. Its session is the ID token, so it signs in again every 5 minutes. Its rights can follow [roles](claims.md#roles) in the claim `groups` | Tried with Hydra and a copy of this service's checks |
 | Proxmox VE 9 | Scope `openid`, and `query-userinfo` set to 0 | Its source |
 | Nextcloud with `oidc-login` 3.4.0 | Needs settings that nobody has worked out yet | Its source |
+| Immich 4.0.1 | Needs `nonce: optional` and [an address](claims.md#addresses). **It gives whoever has an address the account with that address**, if nobody signed in to it this way before | Its source |
 | Node-RED 5.0.12 | Its usual module has no PKCE, so it needs a small one of your own on `openid-client` | Its source |
 
 ## Does not work
@@ -66,7 +67,6 @@ PAPERLESS_SOCIALACCOUNT_PROVIDERS={"openid_connect":{"OAUTH_PKCE_ENABLED":true,"
 | Application | Why |
 |---|---|
 | Gitea 29.0.0 | No PKCE. Seen with Hydra and a copy of this service's checks. The others below were only read |
-| Immich 4.0.1 | Needs an email address in the token |
 | Home Assistant with `hass-oidc-auth` 1.4.0 | Always asks for `profile`, and sends the secret in the body |
 | Jellyfin with `jellyfin-plugin-sso` 4 | The same, and no nonce |
 | Nextcloud with `user_oidc` 8.13.0 | Always sends `claims` |

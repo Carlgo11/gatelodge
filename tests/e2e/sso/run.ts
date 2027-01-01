@@ -124,6 +124,40 @@ const code = await withStack(options, async (stack) => {
     check(left > 0 && left === all - before, `O04: ${all} sessions, ${before} ended, ${left} left`);
     console.log(`O04: ${queued} entries delivered, ${before} of ${all} issuer sessions ended`);
   }
+  if (tests.code === 0 && process.argv.length === 2) {
+    // CL5: what Hydra keeps of a person goes with the sign-in it was for. Here time passes at once.
+    const kept = async () =>
+      Number(
+        (
+          await sql(
+            "hydra",
+            "SELECT count(*) FROM hydra_oauth2_flow WHERE session_id_token::text LIKE '%@example.test%'",
+          )
+        )[0],
+      );
+    const open = "event_type = 'consent.ended' AND delivered_at IS NULL";
+    const before = await kept();
+    const [queued] = await sql("iam", `SELECT count(*) FROM iam.outbox WHERE ${open}`);
+    check(before > 0 && Number(queued) >= before, `CL5: ${before} kept, ${queued} queued`);
+    // One that Hydra does not know, such as after its database was lost, is no failure.
+    await sql(
+      "iam",
+      `INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
+        VALUES ('consent.ended', '{"principalId":"${crypto.randomUUID()}","consentId":"${crypto.randomUUID()}"}', now(), now())`,
+    );
+    await sql("iam", `UPDATE iam.outbox SET due_at = now() WHERE ${open}`);
+    for (let i = 0; (await sql("iam", waiting))[0] !== "0"; i++) {
+      if (i > 200) throw new Error((await compose(stack, "logs", "worker")).stdout);
+      await Bun.sleep(100);
+    }
+    const wrong = await sql(
+      "iam",
+      "SELECT last_outcome FROM iam.outbox WHERE event_type = 'consent.ended' AND last_outcome <> 'delivered'",
+    );
+    check(wrong.length === 0, `CL5: not delivered: ${wrong}`);
+    check((await kept()) === 0, `CL5: Hydra still has ${await kept()} names`);
+    console.log(`CL5: Hydra forgot the names of ${before} sign-ins`);
+  }
   await Bun.write(join(exchange, "others-done"), "");
   if (last) {
     const closed = await last;
