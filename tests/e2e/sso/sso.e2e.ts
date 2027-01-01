@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openMenu, signOut } from "../enroll.ts";
 import { Keys } from "../keys.ts";
@@ -135,6 +135,24 @@ test("U1-4 O05 O06 a missing nonce and a repeated challenge are refused with a r
   expect(await request(constant)).toEqual(repeated);
   expect(await request({ ...constant, prompt: "none" })).toEqual(repeated);
   expect(await request()).toEqual({ code: true, why: "" });
+  await steward("nonce", { clientId: "other", nonce: "optional", challenge: "session" });
+  const kept = { code_challenge: "d".repeat(43 - 36) + crypto.randomUUID() };
+  // As long as that of Cloudflare Access, whose answers have to get through every proxy.
+  // Random, because the issuer packs what repeats.
+  const state = randomBytes(1012).toString("base64url").slice(0, 1349);
+  const sizes: Promise<number>[] = [];
+  page.on("response", (one) =>
+    sizes.push(
+      one
+        .request()
+        .sizes()
+        .then((s) => s.responseHeadersSize),
+    ),
+  );
+  for (const _ of [1, 2])
+    expect(await request({ ...kept, state })).toEqual({ code: true, why: "" });
+  // More than nginx takes by itself, or this would prove nothing.
+  expect(Math.max(...(await Promise.all(sizes)))).toBeGreaterThan(4096);
   expect((await request({ nonce: "short" })).why).toContain("The nonce is shorter");
   await steward("nonce", { clientId: "other", nonce: "required" });
   expect(await request()).toEqual(missing);

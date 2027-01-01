@@ -42,7 +42,7 @@ services:
       - source: files
         target: /repo/files
     environment:
-      ISSUED_WITH: 1fa8e7c1bff347ba
+      ISSUED_WITH: e114adebf26d1d36
       DAYS: "30"
     volumes:
       - postgres-files:/volumes/postgres-files:nocopy
@@ -503,6 +503,8 @@ configs:
         ssl_verify_client on;
         ssl_protocols TLSv1.3;
         client_max_body_size 64k;
+        # A sign-in's answers carry all that the application sent in their headers, and some send a lot.
+        proxy_buffer_size 8k;
         location / {
           if ($$is_edge = 0) { return 403; }
           proxy_pass http://127.0.0.1:3000;
@@ -593,6 +595,8 @@ configs:
         ssl_verify_client on;
         ssl_protocols TLSv1.3;
         client_max_body_size 64k;
+        # A sign-in's answers carry all that the application sent in their headers, and some send a lot.
+        proxy_buffer_size 8k;
         location / {
           if ($$public_allowed = 0) { return 403; }
           proxy_pass http://127.0.0.1:4444;
@@ -645,6 +649,8 @@ configs:
         ssl_certificate_key /etc/tls/server.key;
         ssl_protocols TLSv1.2 TLSv1.3;
         client_max_body_size 64k;
+        # A sign-in's answers carry all that the application sent in their headers, and some send a lot.
+        proxy_buffer_size 8k;
         proxy_ssl_certificate /etc/tls/client.pem;
         proxy_ssl_certificate_key /etc/tls/client.key;
         proxy_ssl_trusted_certificate /etc/tls/service-ca.pem;
@@ -673,6 +679,8 @@ configs:
         ssl_certificate_key /etc/tls/server.key;
         ssl_protocols TLSv1.2 TLSv1.3;
         client_max_body_size 64k;
+        # A sign-in's answers carry all that the application sent in their headers, and some send a lot.
+        proxy_buffer_size 8k;
         proxy_ssl_certificate /etc/tls/client.pem;
         proxy_ssl_certificate_key /etc/tls/client.key;
         proxy_ssl_trusted_certificate /etc/tls/service-ca.pem;

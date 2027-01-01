@@ -178,6 +178,67 @@ test.each(cases)(
   60_000,
 );
 
+/** What stands behind a proxy, and answers with headers of about this size. */
+const behind = (port: string, size: number) => `server {
+  listen ${port}${port.startsWith("8") ? " ssl" : ""};
+  ssl_certificate /etc/tls/server.pem;
+  ssl_certificate_key /etc/tls/server.key;
+  location / { ${`add_header X-Part ${"x".repeat(990)} always; `.repeat(size / 1000)} return 302 /; }
+}`;
+const LARGE = 7000;
+const ways: [string, string, string, () => Promise<Record<string, string>>][] = [
+  [
+    "the edge, from the login service",
+    `${LOGIN}:8443/login`,
+    "8446",
+    async () => ({ "a.conf": await rendered() }),
+  ],
+  [
+    "the edge, from the issuer",
+    `${AUTH}:8443/oauth2/auth`,
+    "8444",
+    async () => ({ "a.conf": await rendered() }),
+  ],
+  [
+    "the edge in development, from the login service",
+    `${LOGIN}:443/login`,
+    "8446",
+    () => dev("edge.conf", "edge-iam.conf"),
+  ],
+  [
+    "the edge in development, from the issuer",
+    `${AUTH}:443/oauth2/auth`,
+    "8444",
+    () => dev("edge.conf", "edge-iam.conf"),
+  ],
+  [
+    "the proxy of the login service",
+    "https://iam.internal:8446/login",
+    "3000",
+    async () => ({ "a.conf": await read(`${FILES}/iam.conf`) }),
+  ],
+  [
+    "the issuer's public port",
+    "https://hydra-admin.internal:8444/oauth2/auth",
+    "4444",
+    async () => ({ "a.conf": await read(`${FILES}/hydra-admin.conf`) }),
+  ],
+];
+test.each(ways)(
+  "O01 the long answers of a sign-in get through %s",
+  async (_, url, port, configs) => {
+    const nginx = await start({ ...(await configs()), "z.conf": behind(port, LARGE) }, "edge");
+    const { hostname, port: at } = new URL(url);
+    const ask = `curl -qsk -o /dev/null -w '%{http_code} %{size_header}' --cert /etc/tls/client.pem --key /etc/tls/client.key --resolve ${hostname}:${at || 443}:127.0.0.1 '${url}'`;
+    const { stdout } = await nginx.inside(
+      `for i in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:${at || 443}/ && break; sleep 0.1; done; ${ask}`,
+    );
+    const [code, size] = stdout.split(" ");
+    expect([code, Number(size) > LARGE], await nginx.log()).toEqual(["302", true]);
+  },
+  30_000,
+);
+
 test("A04 a wrong configuration and a missing certificate are still said", async () => {
   const good = await read(`${FILES}/pdp.conf`);
   const wrong: [string, string][] = [

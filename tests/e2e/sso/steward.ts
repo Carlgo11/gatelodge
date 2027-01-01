@@ -88,9 +88,9 @@ const actions: Record<string, (input: Record<string, string>) => Promise<object>
     await operator.sql`INSERT INTO iam.owners (principal_id, assigned_at) VALUES (${principalId}, now())`;
     return {};
   },
-  /** What the reviewed catalog says about a missing nonce, written with the role that applies it. */
-  async nonce({ clientId = "", nonce = "" }) {
-    await operator.sql`UPDATE iam.applications SET nonce = ${nonce} WHERE client_id = ${clientId}`;
+  /** What the reviewed catalog says about a missing nonce and a repeated challenge, written with the role that applies it. */
+  async nonce({ clientId = "", nonce = "", challenge = "once" }) {
+    await operator.sql`UPDATE iam.applications SET nonce = ${nonce}, challenge = ${challenge} WHERE client_id = ${clientId}`;
     return {};
   },
   /** As the operator turns an application off and on, without the settings that it asks for. */
