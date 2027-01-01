@@ -37,6 +37,9 @@ data:
   # As text, because Kubernetes takes no broken base64. Cut off where it is too large anyway.
   logo: {{ .data | trunc 131076 | quote }}
   {{- end }}
+  {{- with .Values.branding.logoDark }}
+  logo-dark: {{ .data | trunc 131076 | quote }}
+  {{- end }}
   # No policy file can have this name.
   cerbos-settings: |
     {{- .Files.Get "files/cerbos.yaml" | nindent 4 }}

@@ -113,6 +113,12 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | W1-1 | Unit/E2E | The account menu offers Administration to owners only, and the profile only after a sign-in with a passkey. Administration marks the section that is open. Menu and sections work with the keyboard and on a phone. A page that asks for a confirmation leads nowhere else. |
 | W1-2 | Unit/DB/E2E | Closing Administration leaves the sign-in. Signing out from there asks on the login site and ends both. Opening that page, or a request from another site or without the page's token, ends nothing. |
 | W1-3 | Unit/DB/E2E | System information is for owners and shows no internal host, file name, account or reason why policies are wrong. |
+| W5-1 | Unit/DB | With every setting of the branding given, Administration and the confirmation of its changes load no image and no color of the organization. They say its name and keep its text for help. |
+| W5-2 | Unit/DB | Sign-in and My apps can look different. What is missing comes from the shared settings. Without any setting all pages look like Gatelodge. |
+| W5-3 | Unit/Chart | A logo of another kind than its name says, or two that are too large together, are refused before an upgrade and by `ssoctl`, with the setting named. |
+| W5-4 | Unit | Text keeps its contrast with extreme colors. The background is only behind the sign-in pages, and the service starts without it if it is missing. |
+| W5-6 | Unit | The mark of Gatelodge at the foot stands only beside an organization's branding, and can be turned off. |
+| W5-7 | Unit/Program | The preview uses the service's own pages, runs nothing, loads nothing from elsewhere and leaves the installation folder alone. |
 | G01 | Unit | Every link between pages, every heading a link names, and every page and heading that a program, setting or comment names is there. |
 
 ### Not covered yet
@@ -127,6 +133,7 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 - `ssoctl` for macOS and ARM is built, and nobody has recorded running it.
 - **U2-8**: the suite renews certificates by asking cert-manager to, and its cluster looks at changed Secrets every ten seconds rather than every minute. Nobody has watched a renewal at its real time, or on a cluster with several nodes.
 - Real passkeys on real devices have no recorded results.
+- W5-3: the check of an image looks at how the file begins, and not for script or addresses in an SVG. The pages forbid both, whatever a file holds.
 - **U1-8 to U1-10** cover the evaluation site. Released images and the release workflow have never been used. Nobody has tried the site in Firefox, Safari, macOS or Windows. The suite publishes no port, because someone else may use 443, so it checks the address in the file.
 
 ## Browser release scenario

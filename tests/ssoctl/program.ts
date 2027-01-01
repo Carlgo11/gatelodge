@@ -99,6 +99,8 @@ export async function checkFolder(tools: Tools) {
   await mkdir(at("branding"), { recursive: true });
   await Bun.write(at("branding/logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   equal((await ctl(tools, ["branding", "pack", folder])).code, 0, "the logo");
+  // The pages, styles and fonts have to come along in the program.
+  equal((await ctl(tools, ["branding", "preview", folder])).code, 0, "W5-7: the preview");
   const good = await validate();
   check(good.code === 0, good.out + good.err);
   check(/office_1_[0-9a-f]{64}/.test(good.out), "Helm got other policies");

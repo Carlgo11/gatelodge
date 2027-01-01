@@ -234,8 +234,21 @@ the port and names of the certificate that callers check. */}}
 {{- define "sso.logo" -}}
 {{- with .Values.branding.logo }}{{ if not (include "sso.emergency" $) }}logo.{{ .type }}{{ end }}{{ end -}}
 {{- end }}
+{{- define "sso.logoDark" -}}
+{{- with .Values.branding.logoDark }}{{ if not (include "sso.emergency" $) }}logo-dark.{{ .type }}{{ end }}{{ end -}}
+{{- end }}
+{{/* The file name of the picture behind the sign-in pages. Somebody else makes its ConfigMap. */}}
+{{- define "sso.background" -}}
+{{- with .Values.branding.background }}{{ if not (include "sso.emergency" $) }}background.{{ .type }}{{ end }}{{ end -}}
+{{- end }}
 {{- define "sso.iam.json" -}}
-{{- $branding := omit .Values.branding "logo" -}}
+{{- $branding := omit .Values.branding "logo" "logoDark" "background" -}}
+{{- with include "sso.logoDark" . -}}
+  {{- $_ := set $branding "logoDarkFile" (printf "/run/sso/branding/%s" .) -}}
+{{- end -}}
+{{- with include "sso.background" . -}}
+  {{- $_ := set $branding "backgroundFile" (printf "/run/sso/background/%s" .) -}}
+{{- end -}}
 {{- with include "sso.logo" . -}}
   {{- $_ := set $branding "logoFile" (printf "/run/sso/branding/%s" .) -}}
 {{- end -}}

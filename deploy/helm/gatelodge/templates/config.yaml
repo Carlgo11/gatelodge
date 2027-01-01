@@ -19,9 +19,14 @@ data:
   {{ $name }}: |
     {{- $.Files.Get (printf "files/nginx/%s" $name) | nindent 4 }}
   {{- end }}
-{{- with include "sso.logo" . }}
+{{- if or (include "sso.logo" .) (include "sso.logoDark" .) }}
 binaryData:
+  {{- with include "sso.logo" . }}
   {{ . }}: {{ $.Values.branding.logo.data | quote }}
+  {{- end }}
+  {{- with include "sso.logoDark" . }}
+  {{ . }}: {{ $.Values.branding.logoDark.data | quote }}
+  {{- end }}
 {{- end }}
 ---
 apiVersion: v1

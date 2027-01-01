@@ -26,7 +26,7 @@ import {
 } from "../directory.ts";
 import { type NoPolicies, type PolicyReport, showPolicies } from "../policies.ts";
 import { after, type Context, MINUTE, Refused } from "../runtime.ts";
-import type { Brand } from "../web/branding.ts";
+import type { Brands } from "../web/branding.ts";
 import { Rejected } from "../web/errors.ts";
 import { AttemptLimit } from "../web/limits.ts";
 import {
@@ -64,7 +64,7 @@ export interface PortalOptions {
   config: Config;
   context: Context;
   signIn: PortalSignIn;
-  brand: Brand;
+  brand: Brands;
   /** The policies this service expects, for whoever may read them. */
   policies: () => PolicyReport | NoPolicies;
   /** The bundled browser script. */
@@ -107,7 +107,7 @@ export function createPortal({
   config,
   context,
   signIn,
-  brand,
+  brand: { administration: brand, organization },
   policies,
   script,
   log = () => {},
@@ -123,6 +123,7 @@ export function createPortal({
     return {
       policies: await readPolicies(c),
       brand,
+      organization,
       csrf: tokenFor(reference(c)),
       person,
       login: config.loginOrigin,
@@ -145,7 +146,7 @@ export function createPortal({
     if (site !== "admin") return c.json({ error: "unknown_host" }, 421);
     return next();
   });
-  serveAssets(app, brand, "/assets/portal.js", script);
+  serveAssets(app, [brand], "/assets/portal.js", script);
 
   app.get("/auth/login", async (c) => {
     const { url, transaction } = await signIn.begin();

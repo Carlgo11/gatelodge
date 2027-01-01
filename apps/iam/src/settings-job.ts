@@ -41,6 +41,8 @@ const wanted = await settingsIn(next);
 if (dropOwn) delete wanted.policies;
 const logo = await textAt(next, "logo");
 if (logo !== undefined) wanted.logo = decodeLogo(logo);
+const logoDark = await textAt(next, "logo-dark");
+if (logoDark !== undefined) wanted.logoDark = decodeLogo(logoDark);
 // Kubernetes keeps files of its own beside them, also when there is nothing to show.
 const installed = (await readdir(before)).some((name) => !name.startsWith("."))
   ? { ...(await settingsIn(before)), map: (await textAt(before, "applications-format")) === "map" }

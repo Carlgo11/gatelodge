@@ -4,7 +4,7 @@ const REFERENCES = /^(secrets\.\w+|database\.caSecret|edge\.tlsSecret)$/;
 const KNOWN = [
   /^(image\.digest|images\.\w+)$/,
   /^policies\.(version|files\.)/,
-  /^branding\.logo\.data$/,
+  /^branding\.logo(Dark)?\.data$/,
 ];
 const NAMES = /passw(or)?d|passphrase|secret|token|private.?key|credential|api.?key|^dsn$/i;
 const SHAPES = [

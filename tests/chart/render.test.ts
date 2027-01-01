@@ -672,6 +672,44 @@ test("U1-3 a logo comes as a file, and is left out in an emergency", async () =>
   }
 });
 
+test("W5-3 W5-4 a second logo and a background come as files, and neither stops anything", async () => {
+  const svg = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>").toString("base64");
+  const args = [
+    ...["logo", "logoDark"].flatMap((name) => [
+      ...["--set", `branding.${name}.type=svg`],
+      ...["--set-string", `branding.${name}.data=${svg}`],
+    ]),
+    ...["--set", "branding.background.configMap=pictures,branding.background.type=webp"],
+    ...["--set", "branding.attribution=false,branding.apps.branded=false"],
+    ...["--set", "branding.supportEmail=help@example.test"],
+  ];
+  const good = parse(await template(...args));
+  expect(configOf(good).branding).toMatchObject({
+    logoFile: "/run/sso/branding/logo.svg",
+    logoDarkFile: "/run/sso/branding/logo-dark.svg",
+    backgroundFile: "/run/sso/background/background.webp",
+    attribution: false,
+    apps: { branded: false },
+    supportEmail: "help@example.test",
+  });
+  expect(Object.keys(find("ConfigMap", "config", good).binaryData ?? {})).toEqual([
+    "logo.svg",
+    "logo-dark.svg",
+  ]);
+  const spec = podOf(find("Deployment", "iam", good));
+  expect(mounted(container(spec, "iam"), "background")?.[0]?.mountPath).toBe("/run/sso/background");
+  expect(spec?.volumes.find(({ name }) => name === "background")?.configMap).toEqual({
+    name: "pictures",
+    optional: true,
+    items: [{ key: "background.webp", path: "background.webp" }],
+  } as never);
+  expect((await checked(good)).code).toBe(0);
+  const urgent = parse(await template(...args, "--set", "stopped=true"));
+  const { logoFile, logoDarkFile, backgroundFile, supportEmail } = configOf(urgent).branding;
+  expect([logoFile, logoDarkFile, backgroundFile]).toEqual([undefined, undefined, undefined]);
+  expect(supportEmail).toBe("help@example.test");
+});
+
 /** The schema refuses at once, but never what the service would take. */
 const shapes = {
   "a short session": ["sessions.absoluteMinutes=4"],
@@ -679,6 +717,7 @@ const shapes = {
   "a long idle time": ["sessions.idleMinutes=1441"],
   "too many checks": ["checksPerMinute=1000001"],
   "a color by name": ["branding.colors.accent=red"],
+  "a color of My apps by name": ["branding.apps.colors.accent=red"],
   "a backdrop by name": ["branding.colors.backdrop={red,green,blue}"],
   "a query in a callback": ["applications.demo.callbacks={https://demo.example.test/cb?a=b}"],
   "a space in an address": ["applications.demo.launch=https://demo.example.test/a b"],

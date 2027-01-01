@@ -10,6 +10,8 @@ export interface Signed extends Shell {
   login: string;
   /** Not for someone who signed in with a password. */
   profile: boolean;
+  /** Only in the portal, where the look does not say whose installation this is. */
+  organization?: string | null;
   /** Only in the portal, for whoever may read them. */
   policies?: PolicyReport | NoPolicies;
 }
@@ -119,7 +121,7 @@ export const portalPage = (
     html`<header ${administers ? html`class="admin"` : ""}>
         <div class="top">
           <a class="brand" href="/">${mark(shell.brand)}</a>
-          ${administers ? html`<span class="place-name">Administration</span>` : ""}
+          ${administers ? html`<span class="place-name">Administration</span>${shell.organization ? html`<span class="organization">${shell.organization}</span>` : ""}` : ""}
           ${asking ? html`<div class="asked">${face(person.name)}<span>${person.name}</span></div>` : accountMenu(shell, on)}
         </div>
       </header>

@@ -26,7 +26,7 @@ spec:
         {{- include "sso.labels" (list . "iam") | nindent 8 }}
       annotations:
         # The configuration is read at startup.
-        checksum/config: {{ printf "%s%s%s%s%s%s" (include "sso.iam.json" .) (include "sso.applications.json" .) (include "sso.policies" .) (.Values.branding.logo | toJson) (.Files.Get "files/nginx/iam.conf") (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
+        checksum/config: {{ printf "%s%s%s%s%s%s" (include "sso.iam.json" .) (include "sso.applications.json" .) (include "sso.policies" .) (pick .Values.branding "logo" "logoDark" | toJson) (.Files.Get "files/nginx/iam.conf") (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
     spec:
       {{- include "sso.pod" . | nindent 6 }}
       containers:
@@ -44,8 +44,11 @@ spec:
             timeoutSeconds: 5
           volumeMounts:
             - { name: config, mountPath: /run/sso/config, readOnly: true }
-            {{- if include "sso.logo" . }}
+            {{- if or (include "sso.logo" .) (include "sso.logoDark" .) }}
             - { name: branding, mountPath: /run/sso/branding, readOnly: true }
+            {{- end }}
+            {{- if include "sso.background" . }}
+            - { name: background, mountPath: /run/sso/background, readOnly: true }
             {{- end }}
             - { name: tls, mountPath: /run/sso/tls, readOnly: true }
             - { name: secrets, mountPath: /run/sso/secrets, readOnly: true }
@@ -59,10 +62,22 @@ spec:
             items:
               - { key: iam.json, path: iam.json }
               - { key: applications.json, path: applications.json }
-        {{- with include "sso.logo" . }}
+        {{- $logos := compact (list (include "sso.logo" .) (include "sso.logoDark" .)) }}
+        {{- with $logos }}
         - name: branding
           configMap:
             name: {{ include "sso.name" (list $ "config") }}
+            items:
+              {{- range . }}
+              - { key: {{ . }}, path: {{ . }} }
+              {{- end }}
+        {{- end }}
+        {{- with include "sso.background" . }}
+        # Optional, because no picture is worth a sign-in that does not start.
+        - name: background
+          configMap:
+            name: {{ $.Values.branding.background.configMap }}
+            optional: true
             items: [{ key: {{ . }}, path: {{ . }} }]
         {{- end }}
         - name: policies

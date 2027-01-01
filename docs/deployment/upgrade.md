@@ -57,7 +57,7 @@ kubectl -n gatelodge logs -l app.kubernetes.io/component=policy-check --all-cont
 | A removed application is back | [Say so](../administration/applications.md#remove-an-application), or give the new one another client ID. This is refused in an emergency too |
 | Your own policies are missing | [Give them again](../administration/policies.md#deploy-them) |
 | Passwords are turned off while an installed application accepts them | [Turn them off in this order](#turn-passwords-off) |
-| A logo that is no SVG, PNG or WebP image, or larger than 96 KB | Replace it. See [branding](../administration/branding.md#a-logo-with-helm) |
+| A logo that is no SVG, PNG or WebP image, or larger than 96 KB, both logos counted together | Replace it. See [branding](../administration/branding.md#logos-with-helm) |
 
 **In an emergency** the check of the settings does not stand in the way. With [`policies.recovery`](../administration/policies.md#when-policies-lock-everyone-out) or [`stopped`](../operations/backup-restore.md#restore) it refuses only what keeps the login service from starting, another host, and a removed application that comes back. The rest is printed as a warning. The logo is left out meanwhile. An old list is still refused, because nothing can be read from it.
 

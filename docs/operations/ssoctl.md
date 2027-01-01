@@ -20,7 +20,8 @@ A program you built yourself has the version `0.0.0`, like the chart in the chec
 | `policy pack [FOLDER]` | Writes `policies/` as settings to `generated/policies.yaml`. Give `--name office_1` the first time | `helm` |
 | `policy show [FOLDER]` | The version of your policies, and whether they are packed | `helm` |
 | `policy test [FOLDER]` | Runs the tests in `policies/tests/` with the Cerbos of the chart | `helm`, `docker` |
-| `branding pack [FOLDER]` | Writes `branding/logo.png`, `.webp` or `.svg` to `generated/branding.yaml`. At most 96 KB | |
+| `branding pack [FOLDER]` | Writes `branding/logo.png`, `.webp` or `.svg`, and `logo-dark`, to `generated/branding.yaml`. At most 96 KB together | |
+| `branding preview [FOLDER]` | Makes pages that [show your branding](../administration/branding.md#see-it-first), outside the folder | |
 | `preflight [FOLDER]` | [Checks everything](#preflight) before you install or upgrade | `helm`, `kubectl` |
 | `owner init` | Makes the first owner and shows a [one-time code](#one-time-codes) | `kubectl` |
 | `owner rotate` | Gives the first owner a new code if the setup was never finished | `kubectl` |

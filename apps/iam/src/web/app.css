@@ -85,6 +85,18 @@ footer {
   padding-top: 1.5rem;
   border-top: 1px solid var(--line);
 }
+.attribution {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1.25rem;
+  font-size: 0.84rem;
+}
+.attribution svg {
+  display: block;
+  width: 0.95rem;
+}
 a {
   font-weight: 600;
 }

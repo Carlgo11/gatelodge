@@ -40,7 +40,7 @@ import {
   touchSession,
 } from "../sessions.ts";
 import { answerConsent, completeLogin, requireOpenLogin, startLogin } from "../signin.ts";
-import type { Brand } from "./branding.ts";
+import type { Brands } from "./branding.ts";
 import { confirmChangePage, confirmOperationPage } from "./confirm.ts";
 import { Rejected } from "./errors.ts";
 import { appsPage, profilePage } from "./home.ts";
@@ -73,7 +73,7 @@ export interface AppOptions {
   issuer: Issuer;
   /** The bundled browser script. */
   script: string;
-  brand: Brand;
+  brand: Brands;
   /** Without it, signing in with a password does not exist. */
   vault?: Vault;
   log?: Log;
@@ -167,7 +167,7 @@ export function createApp({
   policy,
   issuer,
   script,
-  brand,
+  brand: { signIn: brand, apps, administration },
   vault,
   log = () => {},
 }: AppOptions) {
@@ -256,10 +256,11 @@ export function createApp({
     },
   );
 
-  serveAssets(app, brand, "/assets/app.js", script);
+  serveAssets(app, [brand, apps, administration], "/assets/app.js", script);
   /** The person's own pages, for whoever signed in with whatever method. */
   const homeShell = (c: C, me: MyApps, profile: boolean) => ({
     ...shell(c),
+    brand: apps,
     person: { id: me.id, name: me.name, email: me.email },
     profile,
     login: config.loginOrigin,
@@ -374,7 +375,13 @@ export function createApp({
     });
     if (change) {
       const me = await showMyApps(context, session);
-      return c.html(confirmChangePage(homeShell(c, me, true), change, config.adminOrigin));
+      return c.html(
+        confirmChangePage(
+          { ...homeShell(c, me, true), brand: administration },
+          change,
+          config.adminOrigin,
+        ),
+      );
     }
     const operation = await describeOperation(context, session, id);
     const client = config.clients.find((known) => known.clientId === operation.clientId);

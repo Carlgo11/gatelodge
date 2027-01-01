@@ -14,7 +14,7 @@ import { registerApplication } from "../../apps/iam/src/registry.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { endSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
-import { loadBrand } from "../../apps/iam/src/web/branding.ts";
+import { brandingSchema, loadBrands } from "../../apps/iam/src/web/branding.ts";
 import { tokenFor } from "../../apps/iam/src/web/shared.ts";
 import { Browser, config, ORIGIN } from "./browser.ts";
 import { freshDatabase, outcome } from "./database.ts";
@@ -23,7 +23,8 @@ import { people } from "./people.ts";
 import { PORTAL, world } from "./world.ts";
 
 const ADMIN = "https://admin.example.test";
-const brand = await loadBrand(config.branding);
+const organization = { name: "Example Organization", colors: { accent: "#ff0044" } };
+const brand = await loadBrands(brandingSchema.parse(organization));
 const report: PolicyReport = {
   revision: `office_1_${"d".repeat(64)}`,
   digest: "d".repeat(64),
@@ -207,6 +208,30 @@ describe("P05 getting into the portal", () => {
     await login.open("/sign-out");
     expect((await login.post("/logout")).status).toBe(200);
     expect((await page("/people")).to).toBe("/auth/login");
+  });
+
+  test("W5-1 administration and its confirmations look like Gatelodge, the rest like the organization", async () => {
+    await enter();
+    const { json } = await prepare("person.invite", kim);
+    const own = [
+      await page("/people"),
+      await page("/signed-out"),
+      await login.open(`/confirm?id=${json.next.split("id=")[1]}`),
+    ];
+    for (const { text } of own) expect(text).toContain("| Gatelodge</title>");
+    for (const path of ["/", "/profile", "/sign-out"])
+      expect((await login.open(path)).text).toContain("| Example Organization</title>");
+    // No page names a stylesheet with other colors than its own.
+    const styles = async (browser: Browser, text: string) => {
+      const at = /href="([^"]*brand\.css)"/.exec(text)?.[1] ?? "";
+      return (await browser.open(at)).text;
+    };
+    expect(await styles(portal, own[0]?.text ?? "")).not.toContain("#ff0044");
+    expect(await styles(login, own[2]?.text ?? "")).not.toContain("#ff0044");
+    for (const path of ["/", "/sign-out"])
+      expect(await styles(login, (await login.open(path)).text)).toContain("#ff0044");
+    // Said as a fact, for whoever looks after several.
+    expect(own[0]?.text).toContain("Example Organization");
   });
 
   test("W1-3 system information shows nothing from the private network", async () => {

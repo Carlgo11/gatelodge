@@ -108,8 +108,10 @@ passwords:
 timeZone: UTC
 # How many decisions one application may ask for each minute.
 checksPerMinute: 3000
-# The look of the sign-in pages: name, appearance, colors, messages and a logo. See docs/administration/branding.md.
-# The logo is { type: svg, data: "..." }, with an SVG, PNG or WebP file of at most 96 KB in base64.
+# The look of the sign-in pages and My apps: name, appearance, colors, messages, logos and more. Administration
+# always looks like Gatelodge. See docs/administration/branding.md.
+# logo and logoDark are { type: svg, data: "..." }, with SVG, PNG or WebP files of at most 96 KB together, in base64.
+# background is { configMap: name, type: webp }. You make that ConfigMap yourself.
 branding: {}
 
 policies:

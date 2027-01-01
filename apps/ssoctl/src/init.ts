@@ -20,7 +20,7 @@ This version is in early development, not audited, and not for production.
 | profiles/ | Only what differs, for example for a second installation |
 | policies/ | Your own policies. Empty: those of the project apply |
 | policies/tests/ | Tests of your policies, named ..._test.yaml |
-| branding/ | logo.png, logo.webp or logo.svg |
+| branding/ | logo.png, logo.webp or logo.svg, and logo-dark for dark pages |
 | generated/ | Made by ssoctl from policies/ and branding/. Never edit it, but keep it in Git |
 
 Later files win: ${MAIN}, applications, generated, then one profile. Passwords and keys never

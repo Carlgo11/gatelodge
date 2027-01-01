@@ -5,7 +5,7 @@ import type { PasswordSetup } from "../passwords.ts";
 import type { SessionView } from "../sessions.ts";
 import type { Brand } from "./branding.ts";
 import type { OfferedMethod } from "./methods.ts";
-import { type Content, documentOf, mark, outcome, type Shell } from "./shell.ts";
+import { attribution, type Content, documentOf, mark, outcome, type Shell } from "./shell.ts";
 
 /** One centered pane for one thing to do. */
 export const page = (
@@ -24,7 +24,11 @@ export const page = (
         <h1>${title}</h1>
         ${body} ${outcome}
       </main>
-      <footer><p>${shell.brand.messages.help}</p></footer>
+      <footer>
+        <p>${shell.brand.messages.help}</p>
+        ${shell.brand.supportEmail ? html`<p><a href="mailto:${shell.brand.supportEmail}">${shell.brand.supportEmail}</a></p>` : ""}
+        ${shell.brand.attribution ? attribution : ""}
+      </footer>
     </div>`,
   );
 

@@ -33,7 +33,7 @@ interface Values {
   confirmForget?: string[];
   applications?: Record<string, { confirmReturn?: boolean }>;
   policies?: { recovery?: boolean; dropOwn?: boolean };
-  branding?: { logo?: { data?: string } };
+  branding?: { logo?: { data?: string }; logoDark?: { data?: string } };
 }
 export interface Checked {
   findings: Finding[];
@@ -73,12 +73,14 @@ export async function checkInstallation(
   const iam = JSON.parse(config["iam.json"] ?? "null");
   const version = String(iam?.policyVersion);
   const logo = branding?.logo?.data;
+  const logoDark = branding?.logoDark?.data;
   const problems = checkSettings(
     {
       iam,
       applications: JSON.parse(config["applications.json"] ?? "null"),
       ...(policies?.dropOwn ? {} : { policies: { version, own: isOwnVersion(version) } }),
       ...(logo === undefined ? {} : { logo: decodeLogo(logo) }),
+      ...(logoDark === undefined ? {} : { logoDark: decodeLogo(logoDark) }),
     },
     installed,
     {

@@ -74,9 +74,13 @@ header {
   gap: 0.65rem;
   align-items: center;
 }
+/* With a height, because an SVG without a size of its own would shrink to nothing here. */
 .brand img {
+  display: block;
+  width: auto;
+  height: 2.4rem;
   max-width: 11rem;
-  max-height: 2.4rem;
+  object-fit: contain;
 }
 .brand span {
   display: grid;
@@ -104,6 +108,13 @@ header {
   border-radius: 0.5rem;
   font-size: 0.8rem;
   font-weight: 600;
+}
+.organization {
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .asked {
   display: flex;
@@ -1128,6 +1139,7 @@ pre {
 @media (max-width: 47rem) {
   .answer .icon,
   .asked span + span,
+  .organization,
   .menu > summary > span:not(.face),
   .admin .brand strong,
   .wide {

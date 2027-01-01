@@ -3,7 +3,7 @@ import { assertUnprivileged } from "../../apps/iam/src/database.ts";
 import { initialize } from "../../apps/iam/src/enrollment.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
-import { loadBrand } from "../../apps/iam/src/web/branding.ts";
+import { loadBrands } from "../../apps/iam/src/web/branding.ts";
 import { SoftAuthenticator } from "./authenticator.ts";
 import { Browser, config, ORIGIN, PROXY } from "./browser.ts";
 import { freshDatabase } from "./database.ts";
@@ -35,7 +35,7 @@ beforeEach(async () => {
     policy: noPolicy,
     issuer: noIssuer,
     script: "",
-    brand: await loadBrand(config.branding),
+    brand: await loadBrands(config.branding),
     log,
   });
 });

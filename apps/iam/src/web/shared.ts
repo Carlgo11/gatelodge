@@ -103,7 +103,7 @@ export function protect(
 }
 
 /** The only files a browser gets. Nothing here depends on who asks. */
-export function serveAssets(app: Hono<Env>, brand: Brand, scriptPath: string, script: string) {
+export function serveAssets(app: Hono<Env>, brands: Brand[], scriptPath: string, script: string) {
   app.get(scriptPath, (c) => c.body(script, 200, { "content-type": "text/javascript" }));
   for (const name of ["base.css", "app.css", "portal.css"]) {
     const stylesheet = Bun.file(join(import.meta.dir, name));
@@ -111,11 +111,13 @@ export function serveAssets(app: Hono<Env>, brand: Brand, scriptPath: string, sc
       c.body(await stylesheet.text(), 200, { "content-type": "text/css" }),
     );
   }
-  app.get("/assets/brand.css", (c) => c.body(brand.css, 200, { "content-type": "text/css" }));
-  app.get("/assets/logo", (c) =>
-    brand.logo ? c.body(brand.logo.body, 200, { "content-type": brand.logo.type }) : c.notFound(),
-  );
-  app.get("/assets/icon", (c) => c.body(brand.icon.body, 200, { "content-type": brand.icon.type }));
+  for (const { at, css, logo, logoDark, icon, background } of brands) {
+    app.get(`${at}/brand.css`, (c) => c.body(css, 200, { "content-type": "text/css" }));
+    const images = { logo, "logo-dark": logoDark, icon, background };
+    for (const [name, image] of Object.entries(images))
+      if (image)
+        app.get(`${at}/${name}`, (c) => c.body(image.body, 200, { "content-type": image.type }));
+  }
   for (const subset of ["latin", "latin-ext"]) {
     const file = `@fontsource-variable/instrument-sans/files/instrument-sans-${subset}-wght-normal.woff2`;
     const font = Bun.file(new URL(import.meta.resolve(file)));

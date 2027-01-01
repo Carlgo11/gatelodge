@@ -139,7 +139,8 @@ function misplaced(files: ValuesFile[]): Finding[] {
       const [top = "", second = ""] = path;
       if (place === "applications" && top !== "applications")
         report(name, `: ${dotted(path)} belongs into ${MAIN}`);
-      const own = name === GENERATED.policies ? top === "policies" : second === "logo";
+      const own =
+        name === GENERATED.policies ? top === "policies" : ["logo", "logoDark"].includes(second);
       if (place === "generated" && !own)
         report(name, `: ${dotted(path)} is not made by ssoctl. Make the file again`);
       if (top === "applications" && path.length === 2 && value === null)

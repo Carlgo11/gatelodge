@@ -482,6 +482,23 @@ test("U1-3 a logo that cannot be used is refused, but not in an emergency", () =
   expect(check(settings({}, { logo: svg }), null, { emergency: true })).toEqual([]);
 });
 
+test("W5-3 a logo for dark pages is checked too, and shares the room with the other one", () => {
+  const files = { logoFile: "/branding/logo.svg", logoDarkFile: "/branding/logo-dark.svg" };
+  const sized = (size: number) => {
+    const image = new Uint8Array(size);
+    image.set(svg);
+    return image;
+  };
+  const found = (logo: Uint8Array, logoDark: Uint8Array) =>
+    check(settings({ branding: files }, { logo, logoDark })).map(({ where }) => where);
+  const half = 48 * 1024;
+  expect(found(sized(half), sized(half))).toEqual([]);
+  expect(found(sized(half), sized(half + 1))).toEqual(["branding.logoDark"]);
+  expect(found(svg, new Uint8Array([1]))).toEqual(["branding.logoDark"]);
+  const alone = check(settings({ branding: { logoDarkFile: "/branding/logo-dark.svg" } }));
+  expect(alone.map(({ where }) => where)).toEqual(["branding.logoDark"]);
+});
+
 test("U1-1 no text from the settings can forge a line", () => {
   const evil = "x\nWRONG hosts.login: forged\u202e";
   const next = settings(

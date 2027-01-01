@@ -34,6 +34,7 @@ export const systemPage = (
           "sign-in",
           "Sign-in",
           html`<dl class="facts pad">
+              ${shell.organization ? fact("Organization", shell.organization) : ""}
               ${fact("People sign in at", html`<code>${login}</code>`)}
               ${fact("Issuer, for applications", html`<code>${issuer}</code>`)}
               ${fact("Passwords with a code", passwords ? "On" : "Off")}

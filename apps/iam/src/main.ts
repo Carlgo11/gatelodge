@@ -22,7 +22,7 @@ import { openWithMethods } from "./registry.ts";
 import { systemRuntime } from "./runtime.ts";
 import { checkSources, type SignalSource } from "./signals.ts";
 import { createApp } from "./web/app.ts";
-import { loadBrand } from "./web/branding.ts";
+import { loadBrands } from "./web/branding.ts";
 
 const path = process.env.SSO_CONFIG;
 if (!path) throw new Error("SSO_CONFIG must name the configuration file");
@@ -48,9 +48,10 @@ async function bundled(entry: string): Promise<string> {
 const script = await bundled("web/client.ts");
 
 const vault = config.passwords ? await Vault.load(config.passwords.keyFile) : undefined;
-const brand = await loadBrand(config.branding);
+const brand = await loadBrands(config.branding);
 
 const log = (line: object) => console.log(JSON.stringify(line));
+for (const problem of brand.problems) log({ branding: problem });
 const { open, closed } = await openWithMethods(
   { sql, open: openApplications(config) },
   enabledMethods(config),

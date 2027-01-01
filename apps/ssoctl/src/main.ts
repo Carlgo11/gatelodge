@@ -1,7 +1,7 @@
 // The operator's program. It has the rights of whoever starts it, and keeps none.
 import { parseArgs } from "node:util";
 import * as app from "./app.ts";
-import { pack as packBranding } from "./branding.ts";
+import { pack as packBranding, preview } from "./branding.ts";
 import { chartOf, type Release } from "./chart.ts";
 import { requireName, type Target } from "./cluster.ts";
 import { show, showInstalled, validate } from "./config.ts";
@@ -125,10 +125,17 @@ const COMMANDS: Record<string, Command> = {
   },
   "branding pack": {
     takes: "[FOLDER]",
-    about: "write your logo as settings",
+    about: "write your logos as settings",
     arguments: [0, 1],
     options: ["json"],
     run: (_, [folder = "."]) => packBranding(folder),
+  },
+  "branding preview": {
+    takes: "[FOLDER]",
+    about: "make pages that show your branding. Open them in a browser",
+    arguments: [0, 1],
+    options: ["json", "profile"],
+    run: (given, [folder = "."]) => preview(folder, given.profile),
   },
   preflight: {
     takes: "[FOLDER]",

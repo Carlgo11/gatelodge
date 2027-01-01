@@ -14,8 +14,8 @@ Then open https://{{ .Values.hosts.login }}/enroll and sign in at https://{{ .Va
 {{ else }}
 If you changed the applications, run `ssoctl app apply`, or the operator command apply-applications.
 {{ end }}
-{{ if and .Values.branding.logo (include "sso.emergency" .) -}}
-The logo is left out while policies.recovery or stopped is set.
+{{ if and (or .Values.branding.logo .Values.branding.background) (include "sso.emergency" .) -}}
+Logos and the background are left out while policies.recovery or stopped is set.
 {{ end }}
 {{ if .Values.certificates.renewal.restart -}}
 Renewed certificates are used without your help. The log says if one cannot be used.

@@ -17,7 +17,7 @@ import {
 } from "../../apps/iam/src/registry.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
-import { loadBrand } from "../../apps/iam/src/web/branding.ts";
+import { loadBrands } from "../../apps/iam/src/web/branding.ts";
 import { SoftAuthenticator } from "./authenticator.ts";
 import { Browser, config } from "./browser.ts";
 import { freshDatabase, outcome } from "./database.ts";
@@ -129,7 +129,7 @@ const reasons = () =>
   lines
     .filter((line) => "signInRefused" in line)
     .map(({ signInRefused, client, parameter }) => ({ signInRefused, client, parameter }));
-const brand = await loadBrand(config.branding);
+const brand = await loadBrands(config.branding);
 beforeEach(async () => {
   db = await freshDatabase();
   w = await world(db);

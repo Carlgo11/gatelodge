@@ -15,6 +15,7 @@ export interface Settings {
   /** Leave them out of the new settings where the installed ones may be dropped. */
   policies?: { version: string; own: boolean };
   logo?: Uint8Array;
+  logoDark?: Uint8Array;
   /** The installed chart already read a map of applications. Without this it read a list. */
   map?: boolean;
 }
@@ -35,8 +36,8 @@ export interface CheckOptions {
   emergency: boolean;
 }
 
-/** An installation keeps its settings in a ConfigMap, where 96 KB still fit beside the rest. */
-const LARGEST_LOGO = 96 * 1024;
+/** An installation keeps its settings in a ConfigMap, where 96 KB still fit beside the rest. Two logos share them. */
+export const LARGEST_LOGO = 96 * 1024;
 /** Empty if it is not exact base64. The decoder skips what it does not know, and Kubernetes refuses it. */
 export function decodeLogo(text: string): Uint8Array {
   const bytes = Buffer.from(text, "base64");
@@ -53,7 +54,10 @@ const known = z
     issuer: z.string().optional().catch(undefined),
     loginOrigin: z.string().optional().catch(undefined),
     passwords: z.object({ keyFile: z.string() }).optional().catch(undefined),
-    branding: z.object({ logoFile: z.string().optional() }).optional().catch(undefined),
+    branding: z
+      .object({ logoFile: z.string().optional(), logoDarkFile: z.string().optional() })
+      .optional()
+      .catch(undefined),
     clients: z
       .array(z.object({ clientId: z.string(), state }).catch({ clientId: "?", state: "enabled" }))
       .catch([]),
@@ -77,6 +81,8 @@ const NAMES: Record<string, string> = {
   rpId: "hosts.login",
   adminOrigin: "hosts.admin",
   "branding.logoFile": "branding.logo",
+  "branding.logoDarkFile": "branding.logoDark",
+  "branding.backgroundFile": "branding.background",
 };
 const HOSTS = {
   issuer: (before: string, host: string) =>
@@ -134,15 +140,21 @@ export function checkSettings(
       );
 
   // In an emergency the chart leaves the logo out, so there may be no name to compare it with.
-  const { logo } = next;
-  if (logo) {
-    const name = iam.branding?.logoFile;
+  const logos = [
+    ["branding.logo", next.logo, iam.branding?.logoFile],
+    ["branding.logoDark", next.logoDark, iam.branding?.logoDarkFile],
+  ] as const;
+  for (const [where, logo, name] of logos) {
     const kinds = name ? [name] : ["a.svg", "a.png", "a.webp"];
+    if (!logo) continue;
     if (logo.length > LARGEST_LOGO)
-      wrongUnlessUrgent("branding.logo", "must be at most 96 KB before it is encoded");
+      wrongUnlessUrgent(where, "must be at most 96 KB before it is encoded");
     else if (!kinds.some((kind) => logoType(kind, logo)))
-      wrongUnlessUrgent("branding.logo", "is not the kind of image that its type says, in base64");
+      wrongUnlessUrgent(where, "is not the kind of image that its type says, in base64");
   }
+  const sizes = [next.logo, next.logoDark].map((logo) => logo?.length ?? 0) as [number, number];
+  if (Math.max(...sizes) <= LARGEST_LOGO && sizes[0] + sizes[1] > LARGEST_LOGO)
+    wrongUnlessUrgent("branding.logoDark", "must fit into 96 KB together with the other logo");
   if (!installed) return problems;
 
   const before = known.parse(installed.iam);
