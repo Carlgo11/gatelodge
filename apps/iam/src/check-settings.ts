@@ -5,6 +5,7 @@ import { configProblems, enabledMethods, PORTAL_CLIENT } from "./config.ts";
 import { APPLICATION_STATES } from "./operator-answers.ts";
 import { defused } from "./plain.ts";
 import { checkCatalog } from "./registry.ts";
+import { iconProblem, iconSchema } from "./web/app-icons.ts";
 import { logoType } from "./web/branding.ts";
 
 export interface Settings {
@@ -55,11 +56,19 @@ const known = z
     loginOrigin: z.string().optional().catch(undefined),
     passwords: z.object({ keyFile: z.string() }).optional().catch(undefined),
     branding: z
-      .object({ logoFile: z.string().optional(), logoDarkFile: z.string().optional() })
+      .object({
+        logoFile: z.string().optional(),
+        logoDarkFile: z.string().optional(),
+        iconsFolder: z.string().optional(),
+      })
       .optional()
       .catch(undefined),
     clients: z
-      .array(z.object({ clientId: z.string(), state }).catch({ clientId: "?", state: "enabled" }))
+      .array(
+        z
+          .object({ clientId: z.string(), state, icon: iconSchema.optional().catch(undefined) })
+          .catch({ clientId: "?", state: "enabled", icon: undefined }),
+      )
       .catch([]),
   })
   .catch({ clients: [] });
@@ -83,6 +92,7 @@ const NAMES: Record<string, string> = {
   "branding.logoFile": "branding.logo",
   "branding.logoDarkFile": "branding.logoDark",
   "branding.backgroundFile": "branding.background",
+  "branding.iconsFolder": "branding.icons",
 };
 const HOSTS = {
   issuer: (before: string, host: string) =>
@@ -114,6 +124,12 @@ export function checkSettings(
       const inside = rest[0] === "clientId" ? rest.slice(1) : rest;
       wrong(["applications", client.clientId, ...inside].join("."), message);
     } else wrong(NAMES[place] ?? (place || "settings"), message);
+  }
+
+  for (const { clientId, icon } of iam.clients) {
+    const problem = icon && iconProblem(icon, iam.branding?.iconsFolder);
+    if (problem)
+      report("warning", `applications.${clientId}.icon`, `${problem}. My apps shows a letter`);
   }
 
   const methods = enabledMethods(iam);

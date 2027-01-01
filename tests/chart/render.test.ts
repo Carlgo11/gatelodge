@@ -725,6 +725,33 @@ test("W5-3 W5-4 a second logo and a background come as files, and neither stops 
   expect(supportEmail).toBe("help@example.test");
 });
 
+test("W5-8 an application can be hidden and have an icon, from a name or a file", async () => {
+  const good = parse(
+    await template(
+      ...["--set", "applications.demo.hidden=true,applications.demo.icon=demo.svg"],
+      ...["--set", "branding.icons.configMap=pictures"],
+    ),
+  );
+  const { clients, branding } = configOf(good);
+  expect(clients[0]).toMatchObject({ clientId: "demo", hidden: true, icon: "demo.svg" });
+  expect(branding).toMatchObject({ iconsFolder: "/run/sso/icons" });
+  expect(branding).not.toHaveProperty("icons");
+  const spec = podOf(find("Deployment", "iam", good));
+  expect(mounted(container(spec, "iam"), "icons")?.[0]?.mountPath).toBe("/run/sso/icons");
+  expect(spec?.volumes.find(({ name }) => name === "icons")?.configMap).toEqual({
+    name: "pictures",
+    optional: true,
+  } as never);
+  expect((await checked(good)).said).not.toContain("icon");
+  const unknown = await checked(
+    parse(await template("--set", "applications.demo.icon=nosuchicon")),
+  );
+  expect([unknown.code, unknown.said]).toEqual([
+    0,
+    expect.stringContaining("WARNING applications.demo.icon: "),
+  ]);
+});
+
 /** The schema refuses at once, but never what the service would take. */
 const shapes = {
   "a short session": ["sessions.absoluteMinutes=4"],
@@ -835,6 +862,7 @@ const refused: [string, string[]][] = [
   ["the portal among the applications", ["--set-json", "applications.admin={}"]],
   ["a client ID that no address can hold", ["--set-json", `applications={"a b":{}}`]],
   ["another word for a nonce", ["--set", "applications.demo.nonce=never"]],
+  ["an icon from another site", ["--set", "applications.demo.icon=https://x.test/a.svg"]],
   ["another word for a challenge", ["--set", "applications.demo.challenge=always"]],
   ["a client ID inside the entry", ["--set", "applications.demo.clientId=demo"]],
   ["an unknown setting", ["--set", "databse.host=x"]],

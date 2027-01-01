@@ -53,6 +53,9 @@ spec:
             {{- if include "sso.background" . }}
             - { name: background, mountPath: /run/sso/background, readOnly: true }
             {{- end }}
+            {{- if .Values.branding.icons }}
+            - { name: icons, mountPath: /run/sso/icons, readOnly: true }
+            {{- end }}
             - { name: tls, mountPath: /run/sso/tls, readOnly: true }
             - { name: secrets, mountPath: /run/sso/secrets, readOnly: true }
             - { name: database-ca, mountPath: /run/sso/database, readOnly: true }
@@ -82,6 +85,10 @@ spec:
             name: {{ $.Values.branding.background.configMap }}
             optional: true
             items: [{ key: {{ . }}, path: {{ . }} }]
+        {{- end }}
+        {{- with .Values.branding.icons }}
+        - name: icons
+          configMap: { name: {{ .configMap }}, optional: true }
         {{- end }}
         - name: policies
           configMap: { name: {{ include "sso.name" (list . "policies") }} }

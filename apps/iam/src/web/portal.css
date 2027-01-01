@@ -81,6 +81,8 @@ header {
   height: 2.4rem;
   max-width: 11rem;
   object-fit: contain;
+  /* As the tiles have. */
+  border-radius: 0.75rem;
 }
 .brand span {
   display: grid;
@@ -513,6 +515,10 @@ ul + .note {
 }
 .face {
   border-radius: 50%;
+}
+img.tile {
+  object-fit: contain;
+  background: none;
 }
 /* White on each of these can be read. */
 .tile {

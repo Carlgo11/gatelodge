@@ -17,6 +17,7 @@ import {
 } from "../../apps/iam/src/registry.ts";
 import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
+import { loadAppIcons } from "../../apps/iam/src/web/app-icons.ts";
 import { loadBrands } from "../../apps/iam/src/web/branding.ts";
 import { SoftAuthenticator } from "./authenticator.ts";
 import { Browser, config } from "./browser.ts";
@@ -566,6 +567,43 @@ test("S06 a person can sign out of open applications after the SSO session went 
   expect((await visit("/login")).text).toContain('data-action="logout"');
   expect((await browser.post("/logout")).status).toBe(200);
   expect((await visit("/login")).text).not.toContain('data-action="logout"');
+});
+
+test("W5-8 My apps leaves out hidden ones, and icons go only to who can open the application", async () => {
+  const clients = config.clients.map((client) => ({ ...client, icon: "grafana" }));
+  /** The same database, with a login service that has read other settings. */
+  const restart = async (hidden: boolean) => {
+    const changed = {
+      ...config,
+      clients: clients.map((one) => (one.clientId === "demo" ? { ...one, hidden } : one)),
+    };
+    const { cookies } = browser;
+    const policy = { revision: "r1", digest: "expected", evaluator };
+    const { icons } = await loadAppIcons(changed.clients);
+    const context = db.runtime;
+    browser = new Browser(
+      createApp({
+        ...{ config: changed, context, script: "", brand, icons, vault, issuer, policy },
+        log: () => {},
+      }),
+    );
+    browser.cookies = cookies;
+  };
+  await restart(false);
+  expect((await visit("/icons/demo")).status).toBe(401);
+  await signIn();
+  const home = (await visit("/")).text;
+  expect(home).toContain('src="/icons/demo"');
+  expect(home).not.toContain("staging");
+  const shown = await browser.send("/icons/demo");
+  expect([shown.status, shown.headers.get("content-type")]).toEqual([200, "image/svg+xml"]);
+  for (const path of ["/icons/other", "/icons/none", "/icons/admin"])
+    expect((await visit(path)).status, path).toBe(404);
+  await restart(true);
+  expect((await visit("/")).text).not.toContain("Demo");
+  // It only disappears from the list. Who may open it stays the same.
+  await consent();
+  expect(issuer.last?.verdict).toBe("consent accepted");
 });
 
 describe("O02 O03 admission at consent", () => {

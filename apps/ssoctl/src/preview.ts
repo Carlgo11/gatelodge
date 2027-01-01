@@ -18,7 +18,6 @@ const ENDINGS: Record<string, string> = {
 const PAGES = { "sign-in": "Sign-in", enroll: "Invitation", error: "Error", apps: "My apps" };
 const APPS = ["Calendar", "Handbook", "Invoices"].map((name) => ({
   ...{ clientId: name, name },
-  rights: [],
   claims: {},
 }));
 

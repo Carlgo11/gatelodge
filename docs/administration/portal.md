@@ -24,7 +24,7 @@ People, groups and the audit log have pages of 50. Lists inside a page stop at 2
 
 Two pages on the login host are for everyone. Their menu offers *Administration* to owners only:
 
-- `/` lists the applications that the person was given and that are on. The policies can still refuse one. One is linked if its client has a `launch` address.
+- `/` lists the applications that the person was given and that are on. The policies can still refuse one. One is linked if its client has a `launch` address, and can have [an icon or be left out](applications.md#in-my-apps).
 - `/profile` needs a sign-in with a passkey. People add, rename and revoke their own ways to sign in and end their own sessions. Only an owner changes a name or an address.
 
 ## What the overview says

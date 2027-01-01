@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { z } from "zod";
 import type { MethodId } from "./authentication.ts";
 import { APPLICATION_STATES, type ApplicationState } from "./operator-answers.ts";
+import { iconSchema } from "./web/app-icons.ts";
 import { brandingSchema } from "./web/branding.ts";
 
 /** Messages name the offending field only. Values may contain secrets. */
@@ -136,6 +137,9 @@ const schema = z
         confirmed: callback.optional(),
         /** Where people open it from the login site. Without one it is listed, but not linked. */
         launch: callback.optional(),
+        /** Left out of My apps. Who may open it stays the same. */
+        hidden: z.boolean().optional(),
+        icon: iconSchema.optional(),
       }),
     ),
   })

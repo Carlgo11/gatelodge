@@ -38,6 +38,7 @@ Everything is optional and comes from the `branding` block of the [service confi
 | `logoFile` | Absolute path to an SVG, PNG or WebP file of at most 256 KB, readable by the service. Also the icon of the browser tab, so a square one looks best there | None. The tab has the icon of the project |
 | `logoDarkFile` | The same for dark pages. Needs `logoFile` too | `logoFile` everywhere |
 | `backgroundFile` | A PNG or WebP picture of at most 700 KB behind the sign-in pages, in place of `backdrop`. My apps never shows it, because text lies on the ground there | None |
+| `iconsFolder` | Absolute path of the folder with the [icons of applications](applications.md#in-my-apps) that are files of yours | None |
 | `appearance` | `auto` follows the visitor's device. `light` and `dark` are fixed | `auto` |
 | `colors.accent` | Buttons and links, as `#rrggbb` | Pale on dark, dark on light |
 | `colors.backdrop` | The light behind the glass: top left, top right, bottom right | Blue, plum, teal |
@@ -51,6 +52,7 @@ Everything is optional and comes from the `branding` block of the [service confi
 
 - Text on the accent becomes black or white, whichever reads better. Links are darkened or lightened until they are readable. The pane stays readable on any background.
 - With `auto`, check the logo on both a light and a dark page, give a second one, or fix `appearance`.
+- The corners of a logo are rounded, as those of every icon here. Leave some room around a wordmark.
 - Messages are plain text on one line. HTML is shown as typed. There is no custom CSS or script, and pages load nothing from other sites.
 - Error and security texts are fixed, so branding cannot hide why something was refused, or what somebody is confirming. They exist in English only.
 - If the background is missing or can't be used, the service starts without it and says so in the log as `branding`.

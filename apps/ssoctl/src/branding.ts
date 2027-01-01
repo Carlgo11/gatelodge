@@ -120,7 +120,13 @@ export async function preview(folder: string, profile?: string): Promise<Outcome
     {},
   );
   // The images themselves come from branding/, so that they can be tried before they are packed.
-  const { logo: _, logoDark: __, background: ___, ...settings } = isObject(given) ? given : {};
+  const {
+    logo: _,
+    logoDark: __,
+    background: ___,
+    icons: ____,
+    ...settings
+  } = isObject(given) ? given : {};
   const images = {
     logoFile: (await findImage(folder, "logo", LOGO_KINDS))?.path,
     logoDarkFile: (await findImage(folder, "logo-dark", LOGO_KINDS))?.path,

@@ -30,14 +30,10 @@ test("P05 people see the applications they can open, and nobody else's", async (
   await w.group("half", [["project.read", w.staging]], [[w.robin.id]]);
   expect(await mine()).toEqual([]);
   await w.group("team", [["application.open", w.demo.admission]], [[w.robin.id]]);
-  expect(await mine()).toEqual([
-    {
-      clientId: "demo",
-      name: "Demo",
-      rights: [{ resource: "staging", action: "read" }],
-      claims: {},
-    },
-  ]);
+  // Only that, and not what else they may do in it.
+  expect(await mine()).toEqual([{ clientId: "demo", name: "Demo", claims: {} }]);
+  await w.group("second", [["application.open", w.demo.admission]], [[w.robin.id]]);
+  expect(await mine()).toHaveLength(1);
   await disableApplication(db.operator, "demo");
   expect(await mine()).toEqual([]);
 

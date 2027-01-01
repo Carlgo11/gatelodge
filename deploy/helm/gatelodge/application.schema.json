@@ -53,6 +53,13 @@
         "launch": {
           "$ref": "#/$defs/address"
         },
+        "hidden": {
+          "type": "boolean"
+        },
+        "icon": {
+          "type": "string",
+          "pattern": "^([a-z0-9_]{1,100}|[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\.(svg|png|webp))$"
+        },
         "nonce": {
           "enum": ["required", "optional"]
         },

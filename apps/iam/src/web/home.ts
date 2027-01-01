@@ -8,7 +8,13 @@ import type { ActiveSession, SessionView } from "../sessions.ts";
 import { counted, fact, when } from "./shell.ts";
 
 /** What a person can open. An address comes from the configuration, never from the catalog. */
-export const appsPage = (shell: Signed, apps: MyApp[], address: (id: string) => string | null) =>
+export const appsPage = (
+  shell: Signed,
+  apps: MyApp[],
+  address: (id: string) => string | null,
+  /** The client IDs of those with a picture of their own. */
+  icons: { has(id: string): boolean } = new Set(),
+) =>
   portalPage(
     shell,
     { title: "My apps", on: "login" },
@@ -17,10 +23,9 @@ export const appsPage = (shell: Signed, apps: MyApp[], address: (id: string) => 
       : html`<ul class="apps">${apps.map((app) => {
           const to = address(app.clientId);
           return html`<li class="card app">
-            ${tile(app.name)}
+            ${icons.has(app.clientId) ? html`<img class="tile" src="/icons/${app.clientId}" alt="" />` : tile(app.name)}
             <div class="grow">
               ${to ? html`<a class="whole" href="${to}">${app.name}</a>` : html`<strong>${app.name}</strong>`}
-              ${app.rights.length > 0 ? html`<small>${app.rights.map((right) => `${right.resource}: ${right.action}`).join(", ")}</small>` : ""}
               ${Object.keys(app.claims).length > 0 ? html`<small>Gets your ${wordsFor(app.claims)}</small>` : ""}
             </div>
             ${to ? icon("out") : ""}

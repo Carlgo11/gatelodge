@@ -118,6 +118,7 @@ checksPerMinute: 3000
 # always looks like Gatelodge. See docs/administration/branding.md.
 # logo and logoDark are { type: svg, data: "..." }, with SVG, PNG or WebP files of at most 96 KB together, in base64.
 # background is { configMap: name, type: webp }. You make that ConfigMap yourself.
+# icons is { configMap: name }, with the image files that applications name as their icon.
 branding: {}
 
 policies:

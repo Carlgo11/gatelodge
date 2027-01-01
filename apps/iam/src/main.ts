@@ -33,6 +33,7 @@ import { selectorsOf } from "./selectors.ts";
 import { checkSources } from "./signals.ts";
 import { sources } from "./sources.ts";
 import { createApp } from "./web/app.ts";
+import { loadAppIcons } from "./web/app-icons.ts";
 import { loadBrands } from "./web/branding.ts";
 
 const path = process.env.SSO_CONFIG;
@@ -60,9 +61,10 @@ const script = await bundled("web/client.ts");
 
 const vault = config.passwords ? await Vault.load(config.passwords.keyFile) : undefined;
 const brand = await loadBrands(config.branding);
+const { icons, problems } = await loadAppIcons(config.clients, config.branding.iconsFolder);
 
 const log = (line: object) => console.log(JSON.stringify(line));
-for (const problem of brand.problems) log({ branding: problem });
+for (const problem of [...brand.problems, ...problems]) log({ branding: problem });
 const { open, closed } = await openWithMethods(
   { sql, open: openApplications(config) },
   enabledMethods(config),
@@ -108,6 +110,7 @@ const app = createApp({
   issuer,
   script,
   brand,
+  icons,
   ...(vault ? { vault } : {}),
   log: counted("sign-in", log),
 });

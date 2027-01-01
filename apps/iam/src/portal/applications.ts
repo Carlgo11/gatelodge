@@ -235,6 +235,8 @@ export const configurationPage = (
   if (client && client.callbacks.length > 0)
     facts.push(["Returns people to", addresses(client.callbacks)]);
   if (client?.launch) facts.push(["Opens at", addresses([client.launch])]);
+  if (client?.hidden) facts.push(["In My apps", "Hidden"]);
+  if (client?.icon) facts.push(["Icon", client.icon]);
   if (client?.confirmed)
     facts.push(["Returns after a confirmation to", addresses([client.confirmed])]);
   facts.push(...rulesOf(app), ["Nonce", app.nonce === "required" ? "Required" : "Not needed"]);

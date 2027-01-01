@@ -45,6 +45,11 @@ const settings = z.strictObject({
     .string()
     .regex(/^\/[^\0]*\.(png|webp)$/, "must be an absolute path to a PNG or WebP file")
     .optional(),
+  /** Where the images are that applications name as their icon. */
+  iconsFolder: z
+    .string()
+    .regex(/^\/[^\0]*$/, "must be an absolute path")
+    .optional(),
   /** "auto" follows the visitor's device. */
   appearance: appearance.default("auto"),
   colors: z
@@ -87,7 +92,7 @@ export const brandingSchema = settings.refine(
 type Branding = z.infer<typeof brandingSchema>;
 type DeepReadonly<T> = T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> } : T;
 
-interface Image {
+export interface Image {
   type: string;
   body: Uint8Array<ArrayBuffer>;
 }
@@ -151,14 +156,17 @@ export function logoType(path: string, body: Uint8Array): string | undefined {
   const expected = TYPES[path.split(".").at(-1) ?? ""];
   return expected?.matches(Buffer.from(body.subarray(0, 2048))) ? expected.type : undefined;
 }
-async function readImage(path: string, setting = "logoFile", most = LARGEST_LOGO): Promise<Image> {
+export async function readImage(
+  path: string,
+  setting: string,
+  most = LARGEST_LOGO,
+): Promise<Image> {
   const file = Bun.file(path);
   if (!(await file.exists()) || file.size > most)
-    throw new Error(`branding.${setting} must be a readable image of at most ${most / 1024} KB`);
+    throw new Error(`${setting} must be a readable image of at most ${most / 1024} KB`);
   const body = new Uint8Array(await file.arrayBuffer());
   const type = logoType(path, body);
-  if (!type)
-    throw new Error(`branding.${setting} does not contain the kind of image its name says`);
+  if (!type) throw new Error(`${setting} does not contain the kind of image its name says`);
   return { type, body };
 }
 
@@ -167,9 +175,9 @@ export async function loadBrand(branding: DeepReadonly<Branding>, at = "/assets"
   const accent = { light: colors.accent ?? "#1b2836", dark: colors.accent ?? "#e1e8f2" };
   const links = { light: legible(accent.light, "light"), dark: legible(accent.dark, "dark") };
   const scheme = appearance === "auto" ? "light dark" : appearance;
-  const logo = logoFile ? await readImage(logoFile) : null;
+  const logo = logoFile ? await readImage(logoFile, "branding.logoFile") : null;
   const background = backgroundFile
-    ? await readImage(backgroundFile, "backgroundFile", LARGEST_BACKGROUND)
+    ? await readImage(backgroundFile, "branding.backgroundFile", LARGEST_BACKGROUND)
     : null;
   return {
     at,
@@ -177,7 +185,7 @@ export async function loadBrand(branding: DeepReadonly<Branding>, at = "/assets"
     appearance,
     supportEmail: branding.supportEmail ?? null,
     attribution: branding.attribution && (name !== PROJECT || logo !== null),
-    logoDark: logoDarkFile ? await readImage(logoDarkFile, "logoDarkFile") : null,
+    logoDark: logoDarkFile ? await readImage(logoDarkFile, "branding.logoDarkFile") : null,
     background,
     messages,
     logo,

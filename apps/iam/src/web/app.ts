@@ -42,7 +42,7 @@ import {
   touchSession,
 } from "../sessions.ts";
 import { answerConsent, completeLogin, requireOpenLogin, startLogin } from "../signin.ts";
-import type { Brands } from "./branding.ts";
+import type { Brands, Image } from "./branding.ts";
 import { confirmChangePage, confirmOperationPage } from "./confirm.ts";
 import { Rejected } from "./errors.ts";
 import { appsPage, profilePage } from "./home.ts";
@@ -76,6 +76,8 @@ export interface AppOptions {
   /** The bundled browser script. */
   script: string;
   brand: Brands;
+  /** Of applications, by client ID. */
+  icons?: ReadonlyMap<string, Image>;
   /** Without it, signing in with a password does not exist. */
   vault?: Vault;
   log?: Log;
@@ -170,6 +172,7 @@ export function createApp({
   issuer,
   script,
   brand: { signIn: brand, apps, administration, organization },
+  icons = new Map(),
   vault,
   log = () => {},
 }: AppOptions) {
@@ -280,7 +283,18 @@ export function createApp({
           ? config.adminOrigin
           : null
         : (config.clients.find((client) => client.clientId === id)?.launch ?? null);
-    return c.html(appsPage(homeShell(c, me, session.method === "passkey"), me.apps, address));
+    const hidden = config.clients.filter((one) => one.hidden).map((one) => one.clientId);
+    const shown = me.apps.filter((one) => !hidden.includes(one.clientId));
+    const signed = homeShell(c, me, session.method === "passkey");
+    return c.html(appsPage(signed, shown, address, icons));
+  });
+  // Only for who can open the application, or the icons would tell anybody which ones there are.
+  app.get("/icons/:client", async (c) => {
+    const { apps: own } = await showMyApps(context, sessionCookie(c));
+    const image = icons.get(
+      own.find((one) => one.clientId === c.req.param("client"))?.clientId ?? "",
+    );
+    return image ? c.body(image.body, 200, { "content-type": image.type }) : c.notFound();
   });
   // The address of the profile until now.
   app.get("/security", (c) => c.redirect("/profile"));

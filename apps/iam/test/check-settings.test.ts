@@ -91,6 +91,20 @@ test("O06 a sign-in may repeat a challenge only where the nonce is optional, so 
   ]);
 });
 
+test("W5-8 an icon that does not exist is a warning, because no picture is worth an upgrade", () => {
+  const found = (icon: string, branding = {}) =>
+    check(settings({ clients: [{ ...wiki, icon }], branding })).map(({ level, where }) => [
+      level,
+      where,
+    ]);
+  const folder = { iconsFolder: "/run/sso/icons" };
+  expect(found("grafana")).toEqual([]);
+  expect(found("wiki.svg", folder)).toEqual([]);
+  expect(found("nosuchicon")).toEqual([["warning", "applications.wiki.icon"]]);
+  expect(found("wiki.svg")).toEqual([["warning", "applications.wiki.icon"]]);
+  expect(found("https://example.test/a.svg")).toEqual([["wrong", "applications.wiki.icon"]]);
+});
+
 const project = { kind: "project", key: "a", label: "A" };
 const id = "5a5a5a5a-0000-4000-8000-000000000001";
 /** Everything that stops the login service from starting, and the setting to look at. */

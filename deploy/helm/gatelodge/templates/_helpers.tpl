@@ -242,7 +242,10 @@ the port and names of the certificate that callers check. */}}
 {{- with .Values.branding.background }}{{ if not (include "sso.emergency" $) }}background.{{ .type }}{{ end }}{{ end -}}
 {{- end }}
 {{- define "sso.iam.json" -}}
-{{- $branding := omit .Values.branding "logo" "logoDark" "background" -}}
+{{- $branding := omit .Values.branding "logo" "logoDark" "background" "icons" -}}
+{{- if .Values.branding.icons -}}
+  {{- $_ := set $branding "iconsFolder" "/run/sso/icons" -}}
+{{- end -}}
 {{- with include "sso.logoDark" . -}}
   {{- $_ := set $branding "logoDarkFile" (printf "/run/sso/branding/%s" .) -}}
 {{- end -}}
@@ -254,7 +257,7 @@ the port and names of the certificate that callers check. */}}
 {{- end -}}
 {{- $clients := list -}}
 {{- range $id, $application := include "sso.applications" . | fromJson -}}
-  {{- $client := pick $application "serviceIdentity" "callbacks" "confirmed" "launch" -}}
+  {{- $client := pick $application "serviceIdentity" "callbacks" "confirmed" "launch" "hidden" "icon" -}}
   {{- if eq (include "sso.state" $application) "removed" -}}
     {{- $client = pick $application "serviceIdentity" -}}
   {{- end -}}

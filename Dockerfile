@@ -7,6 +7,8 @@ COPY apps/demo/package.json apps/demo/
 COPY apps/ssoctl/package.json apps/ssoctl/
 COPY apps/workbench/package.json apps/workbench/
 RUN bun install --frozen-lockfile --production --ignore-scripts --filter @gatelodge/iam --filter @gatelodge/ssoctl
+# Every icon once more as JavaScript, which nothing here uses.
+RUN rm apps/iam/node_modules/simple-icons/index.*
 # What "ssoctl --version" says here. Program, chart and image are released with the same one.
 ARG VERSION=0.0.0
 RUN printf '%s\n' "$VERSION" > version

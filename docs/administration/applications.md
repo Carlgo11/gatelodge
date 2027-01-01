@@ -24,6 +24,8 @@ applications:
 | `name` | What people see |
 | `callbacks` | Exactly where the application takes people back after signing in. HTTPS only |
 | `launch` | Where people open it from their list. On a host of one of the callbacks. Without it the application is listed without a link |
+| `hidden` | `true` leaves it out of [My apps](#in-my-apps). `false` by default |
+| `icon` | Its picture in [My apps](#in-my-apps). Without one it gets the first letter of its name |
 | `confirmed` | Where the browser returns after a [step-up](../integrations/check-api.md). On such a host too |
 | `nonce` | `required`, the default, or [`optional`](../integrations/requirements.md#applications-that-send-no-nonce) |
 | `challenge` | `once`, the default, or [`session`](../integrations/requirements.md#applications-that-repeat-a-code-challenge). Only with `nonce: optional` |
@@ -43,6 +45,34 @@ The session limits are those of the application's session at IAM. An application
 
 An action belongs to a kind of resource, so applications that share a kind list the same actions. Each kind needs a [policy](../AUTHORIZATION.md#policies). The page *Policy requirements* of the application in the portal says what the policies need for each action. A resource may have a fixed `id` (a UUID).
 
+## In My apps
+
+People see the applications they can open, and what each one learns about them. What else they may do in it is not listed.
+
+**To leave one out**, set `hidden: true`. That only tidies the list. Everyone who could open the application still can, and owners still see it in the portal. To take access away, end it [on the page of the person or group](portal.md).
+
+**To give one a picture**, set `icon` to one of these:
+
+- A name from [Simple Icons](https://simpleicons.org), such as `icon: grafana`. It is the last part of the icon's address there, in small letters. The icons come with Gatelodge, and are drawn in white on the color of the brand, or in black if that is very light. Newer ones come with later versions.
+- The name of an SVG, PNG or WebP file of at most 256 KB, such as `icon: wiki.svg`. Square ones look best.
+
+With Helm, put all the files into one ConfigMap. Together they have to stay below 1 MiB:
+
+```sh
+kubectl -n gatelodge create configmap gatelodge-icons --from-file=icons/
+```
+
+```yaml
+branding:
+  icons: { configMap: gatelodge-icons }
+```
+
+Helm doesn't see what is in it. After another picture with the same name, restart the login service. Without Helm, `branding.iconsFolder` is the absolute path of the folder.
+
+An address of an image on another site is refused, because these pages load nothing from elsewhere. Otherwise that site would learn who signs in here, and when. An icon that is missing or can't be used stops nothing. The letter stays, and the check before an upgrade or the log of the login service says why, as `branding`.
+
+The names and logos of Simple Icons are trademarks of their owners, and some ask for [more than the license does](https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md).
+
 ## Write the file in the portal
 
 *Applications*, then *Connect an application*, asks for a name, client ID, callback and address, and writes such a file to download. It checks the answers as `ssoctl config validate` does, against the applications that are there. Then it lists the commands that are left.
@@ -54,7 +84,7 @@ Nothing is changed or stored, and it shows no secret. The answers stand in the a
 1. Change the file and [upgrade](../deployment/upgrade.md#upgrade) with the files of all applications. This also tells the issuer.
 2. Run `ssoctl app apply`. It shows what it will change and asks first. `ssoctl app plan` only shows it.
 
-Callbacks, `launch` and `confirmed` need only step 1. Shorter limits apply to open sessions at once, longer ones only to new sessions and later activity. A changed `nonce`, `challenge` or `claims` applies from the next sign-in.
+Callbacks, `launch`, `confirmed`, `hidden` and `icon` need only step 1. Shorter limits apply to open sessions at once, longer ones only to new sessions and later activity. A changed `nonce`, `challenge` or `claims` applies from the next sign-in.
 
 Names and labels can change, and resources and actions can be added. Each application is changed completely or not at all.
 
