@@ -23,7 +23,10 @@ function start({ hangs = false, milliseconds = 0 } = {}) {
     script: "",
     clock: () => now,
     log: (line) => lines.push(line),
-    limits: { command: hangs ? ["sh", "-c", "sleep 30"] : ["/nonexistent"], milliseconds: 200 },
+    limits: {
+      command: hangs ? ["sh", "-c", "exec sleep 30"] : ["/nonexistent"],
+      milliseconds: 200,
+    },
     ...(milliseconds ? { milliseconds } : {}),
     party: {
       begin: async () => ({ url: "https://issuer.example.test/", transaction: {} }),

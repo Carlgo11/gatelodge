@@ -117,7 +117,7 @@ await refuses(
 await refuses(
   "a Cerbos that hangs",
   shown,
-  { command: ["sh", "-c", "sleep 30"], milliseconds: 300 },
+  { command: ["sh", "-c", "exec sleep 30"], milliseconds: 300 },
   /took too long/,
 );
 await refuses(

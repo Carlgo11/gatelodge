@@ -246,5 +246,8 @@ test("P3-8 a rule is written with the keyboard alone, and leaving with it warns"
   await expect(page.getByText("Managed device is yes")).toBeVisible();
   const asked = page.waitForEvent("dialog");
   await page.close({ runBeforeUnload: true });
-  expect((await asked).type()).toBe("beforeunload");
+  const question = await asked;
+  expect(question.type()).toBe("beforeunload");
+  // The browser can crash where it is closed with the question open.
+  await question.accept();
 });
