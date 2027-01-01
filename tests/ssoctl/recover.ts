@@ -55,12 +55,12 @@ async function connect(cluster: Cluster, tools: Tools) {
   const image = /postgres:\S+@sha256:[0-9a-f]{64}/.exec(await read("deploy/dev/compose.yml"))?.[0];
   const docker = Bun.which("docker") ?? "";
   const user = `${process.getuid?.()}:${process.getgid?.()}`;
-  for (const name of ["pg_dump", "pg_restore"]) {
+  for (const name of ["pg_dump", "pg_restore", "psql"]) {
     const program = join(tools.bin, name);
     await Bun.write(
       program,
       `#!/bin/sh
-exec ${docker} run --rm --init --network host --add-host ${DATABASE}:127.0.0.1 --user ${user} -v ${tools.folder}:${tools.folder} -w "$PWD" --entrypoint ${name} ${image} "$@"
+exec ${docker} run --rm --init -i --network host --add-host ${DATABASE}:127.0.0.1 --user ${user} -v ${tools.folder}:${tools.folder} -w "$PWD" --entrypoint ${name} ${image} "$@"
 `,
     );
     await chmod(program, 0o755);
@@ -172,7 +172,7 @@ async function restoreAll(
 
   const cut = start();
   await cut.see(/Type postgres\.database\.svc/);
-  cut.type(`${DATABASE}\n`);
+  cut.type(`${DATABASE}:${/port=(\d+)/.exec(server)?.[1]}\n`);
   await cut.see(/Replacing the database iam/, 150);
   cut.type("\x03");
   const interrupted = await cut.ended();
@@ -188,7 +188,7 @@ async function restoreAll(
 
   const first = start();
   await first.see(/Type postgres\.database\.svc/);
-  first.type(`${DATABASE}\n`);
+  first.type(`${DATABASE}:${/port=(\d+)/.exec(server)?.[1]}\n`);
   await first.see(/stopped=true[\s\S]*Did it go through\?/, 150);
   await helm(cluster, tools, folder, "upgrade", "--set", "stopped=true");
   first.type("y\n");
