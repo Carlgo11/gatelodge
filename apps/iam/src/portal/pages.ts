@@ -78,7 +78,7 @@ export const closedPage = (brand: Brand, login: string) =>
   panePage(
     { brand, csrf: "" },
     "Administration is closed",
-    html`<p>You are still signed in.</p>
+    html`<p>This did not end your sign-in.</p>
       <p><a href="${login}/">My apps</a> · <a href="${login}/sign-out">Sign out</a></p>`,
     "portal",
   );

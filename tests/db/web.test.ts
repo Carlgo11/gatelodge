@@ -275,6 +275,10 @@ describe("login service flow", () => {
     const elsewhere = { origin: config.adminOrigin };
     expect((await browser.send("/logout", { body: {}, headers: elsewhere })).status).toBe(403);
     expect((await browser.open("/profile")).response.status).toBe(200);
+    // Nobody may read that they are signed out while they are not.
+    const early = (await browser.open("/signed-out")).response;
+    expect([early.status, early.headers.get("location")]).toEqual([302, "/sign-out"]);
+    await browser.open("/sign-out");
     await browser.post("/logout");
     for (const cookie of ["", old, "x".repeat(43)]) {
       browser.cookies.set("__Host-sso-session", cookie);

@@ -172,8 +172,13 @@ for (const form of document.querySelectorAll<HTMLFormElement>("form[data-apply]"
 for (const button of document.querySelectorAll<HTMLElement>('[data-action="logout"]'))
   button.addEventListener("click", () =>
     run(button, async () => {
-      const { next } = await post<{ next: string }>("/auth/logout");
-      location.assign(next);
+      try {
+        await send("/auth/logout", {}, MESSAGES);
+      } catch (error) {
+        // Closed already, in another tab. Signing in again would open it.
+        if (!(error instanceof Failure) || error.code !== "session_ended") throw error;
+      }
+      location.assign("/signed-out");
     }),
   );
 /** One dialog serves a whole list. What it is about comes from the button that opened it. */

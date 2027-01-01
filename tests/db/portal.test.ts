@@ -191,7 +191,7 @@ describe("P05 getting into the portal", () => {
     await enter();
     expect((await portal.post("/auth/logout")).json).toEqual({ next: "/signed-out" });
     const closed = (await page("/signed-out")).text;
-    expect(closed).toContain("You are still signed in");
+    expect(closed).toContain("This did not end your sign-in");
     for (const path of ["/", "/sign-out"]) expect(closed).toContain(`href="${ORIGIN}${path}"`);
     expect((await login.open("/")).response.status).toBe(200);
 

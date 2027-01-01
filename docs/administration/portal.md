@@ -14,7 +14,7 @@ The portal runs on a host of its own and is for owners only. Owners are admitted
 
 The pages call the portal *Administration*. Its sections are on the left, or in one line that unfolds on a narrow screen. The menu with your name leads to your own pages and has two ways out:
 
-- **Close administration** ends only the portal's session. You stay signed in.
+- **Close administration** ends only the portal's session. It doesn't sign you out.
 - **Sign out** leads to the login site, which asks once and then ends your sign-in in this browser and the portal with it. Only the login site can end that, and a link alone never does. Applications [may keep a sign-in of their own](../integrations/compatibility.md).
 
 If the policy files are wrong, nobody can open an application. Every page then says so and leads to the reason.

@@ -317,7 +317,12 @@ export function createApp({
       ? c.html(signOutPage(shell(c)))
       : c.redirect("/login"),
   );
-  app.get("/signed-out", (c) => c.html(signedOutPage(brand)));
+  // Never said to someone who isn't, wherever they came from.
+  app.get("/signed-out", async (c) =>
+    (await findPrevious(context, sessionCookie(c)))
+      ? c.redirect("/sign-out")
+      : c.html(signedOutPage(brand)),
+  );
   app.get("/consent", async (c) => {
     const challenge = challengeOf(c, "consent_challenge");
     const answer = await answerConsent(signIn, challenge, sessionCookie(c));

@@ -82,7 +82,7 @@ const accountMenu = ({ person, portal, login, profile }: Signed, on: "login" | "
       ${
         on === "login"
           ? html`<li class="apart"><button type="button" data-action="logout">${icon("leave")}Sign out</button></li>`
-          : html`<li class="apart"><button type="button" data-action="logout">${icon("close")}<span>Close administration<small>You stay signed in</small></span></button></li>
+          : html`<li class="apart"><button type="button" data-action="logout">${icon("close")}<span>Close administration<small>Doesn't sign you out</small></span></button></li>
             <li><a href="${login}/sign-out">${icon("leave")}Sign out</a></li>`
       }
     </ul>

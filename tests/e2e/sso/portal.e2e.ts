@@ -402,6 +402,32 @@ test("W1-1 W1-2 W1-3 the menu and the sections work with keys, on a phone, and u
   await menu.click();
   await page.getByRole("heading", { name: "People" }).click();
   await expect(closes).toBeHidden();
+  // Leaving the menu with the keyboard closes it, or it would cover what has the focus now.
+  await menu.click();
+  await menu.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(closes).toBeHidden();
+  // The last entry can be reached on a phone held sideways.
+  await page.setViewportSize({ width: 740, height: 300 });
+  await menu.click();
+  const last = page.getByRole("link", { name: "Sign out" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Closing it a second time, in another tab, must not open it again.
+  const second = await page.context().newPage();
+  await second.goto(`${ADMIN}/people`);
+  await openMenu(page);
+  await closes.click();
+  await expect(page).toHaveURL(`${ADMIN}/signed-out`);
+  await openMenu(second);
+  await second.getByRole("button", { name: "Close administration" }).click();
+  await expect(second).toHaveURL(`${ADMIN}/signed-out`);
+  await second.goto(`${ADMIN}/`);
+  await second.close();
+  await page.goto(ADMIN);
 
   const sections = page.getByRole("navigation", { name: "Administration" });
   await expect(sections.getByRole("link", { name: "People" })).toHaveAttribute(

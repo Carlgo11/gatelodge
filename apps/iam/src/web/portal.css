@@ -198,7 +198,9 @@ header {
   top: calc(100% + 0.4rem);
   right: 0;
   width: 17.5rem;
+  max-height: calc(100dvh - var(--top) - 1rem);
   padding: 0.5rem;
+  overflow-y: auto;
   background: var(--pane-solid);
   border: 1px solid var(--line);
   border-radius: 1rem;

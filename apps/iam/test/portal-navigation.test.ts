@@ -74,7 +74,7 @@ test("W1-2 closing administration and signing out are two entries, and the secon
   ]);
   expect(menu.match(/<button/g)).toHaveLength(1);
   expect(textOf(part(menu, /<button.*?<\/button>/s))).toBe(
-    "Close administration You stay signed in",
+    "Close administration Doesn't sign you out",
   );
 });
 
