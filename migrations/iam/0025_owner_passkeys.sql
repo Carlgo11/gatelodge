@@ -1,7 +1,7 @@
 -- How many passkeys an owner needs is a fact of the installation. It is one, unless the offline role
 -- raised it. Owners who are here stay as they are.
--- An earlier service runs with this, and asks for two at the next setup. There is no need to go back
--- for it. Afterwards owners with one passkey stay active, but do not count as ready. So first set the
+-- An earlier service runs with this, and asks for two at the next setup. So the number must not be above
+-- 2 then, or nobody can finish one. There is no need to go back for it. Afterwards owners with one passkey stay active, but do not count as ready. So first set the
 -- number to 2 and have every owner add a second one. To go back:
 --   DROP TRIGGER serialize_requirement ON iam.installation;
 --   DROP FUNCTION iam.serialize_requirement();

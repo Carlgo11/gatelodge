@@ -168,7 +168,7 @@ export function createApp({
   policy,
   issuer,
   script,
-  brand: { signIn: brand, apps, administration },
+  brand: { signIn: brand, apps, administration, organization },
   vault,
   log = () => {},
 }: AppOptions) {
@@ -379,7 +379,7 @@ export function createApp({
       const me = await showMyApps(context, session);
       return c.html(
         confirmChangePage(
-          { ...homeShell(c, me, true), brand: administration },
+          { ...homeShell(c, me, true), brand: administration, organization },
           change,
           config.adminOrigin,
         ),

@@ -1,4 +1,8 @@
 /* Colors named --accent, --on-accent, --link and --glow-* come from brand.css. */
+/* Only the image inside takes part in the layout. */
+picture {
+  display: contents;
+}
 @font-face {
   font-family: "Instrument Sans";
   src: url("/assets/latin-ext.woff2") format("woff2");
