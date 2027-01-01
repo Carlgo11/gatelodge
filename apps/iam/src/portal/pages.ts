@@ -340,7 +340,7 @@ export const opened = (clientId: string) => ({
 });
 const accessRow = (shell: Signed, app: PersonDetail["access"][number]) => html`<li>
   <details class="more">
-    <summary class="row">${tile(app.name)}<div class="grow"><strong>${app.name}</strong>
+    <summary class="row">${tile(shell, app.clientId, app.name)}<div class="grow"><strong>${app.name}</strong>
       <small>${app.can.length > 0 ? held(app.can) : "No access now"}</small>
       ${app.blocked.map((why) => html`<small class="blocked">${BLOCKS[why] ?? why}</small>`)}
     </div>${icon("next")}</summary>
@@ -687,7 +687,7 @@ export const groupPage = (shell: Signed, group: GroupDetail) => {
           html`<ul>
             ${group.grants.map((item) =>
               row(
-                tile(item.application),
+                tile(shell, item.clientId, item.application),
                 html`${right(item)}${needed(shell, item)}`,
                 period(item),
                 opens("grant.end", "End", {

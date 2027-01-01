@@ -134,6 +134,7 @@ if (config.portal) {
     : null;
   portal = createPortal({
     catalog,
+    icons,
     config,
     context,
     brand,

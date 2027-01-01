@@ -295,6 +295,7 @@ interface Path {
   reason: string | null;
 }
 interface ApplicationAccess {
+  clientId: string;
   name: string;
   /** What it learns about the person. */
   claims: Claims;
@@ -364,6 +365,7 @@ export const showPerson = (
     const applications = await tx<
       {
         id: string;
+        clientId: string;
         name: string;
         enabled: boolean;
         portal: boolean;
@@ -371,7 +373,7 @@ export const showPerson = (
         claims: Claims;
       }[]
     >`
-      SELECT id, iam.application_label(id) AS name, ${opened(tx, context)} AS enabled, client_id = ${ADMIN_CLIENT} AS portal,
+      SELECT id, client_id AS "clientId", iam.application_label(id) AS name, ${opened(tx, context)} AS enabled, client_id = ${ADMIN_CLIENT} AS portal,
         requires_device_evidence AS device, claims FROM iam.applications a ORDER BY lower(name)`;
     const can = await tx<(ApplicationAccess["can"][number] & OfApplication)[]>`
       SELECT e.application_id, iam.application_label(a.id) AS application, e.valid_until AS until, p.action,
@@ -423,6 +425,7 @@ export const showPerson = (
         [!app.portal && !opens.some((path) => path.from <= now), "not_admitted"],
       ];
       return {
+        clientId: app.clientId,
         name: app.name,
         claims: app.claims,
         can: own(can, app.id),

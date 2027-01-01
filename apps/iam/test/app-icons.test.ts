@@ -60,7 +60,7 @@ describe("W5-8 the icon of an application", () => {
   test("takes the place of the letter on My apps, where no grants are listed", async () => {
     const app = { clientId: "wiki", name: "Wiki", claims: {} };
     const page = async (icons: string[]) =>
-      String(await appsPage(shell, [app], () => null, new Set(icons)));
+      String(await appsPage({ ...shell, icons: new Set(icons) }, [app], () => null));
     expect(await page(["wiki"])).toContain('<img class="tile" src="/icons/wiki" alt="" />');
     expect((await page(["wiki"])).match(/<img [^>]*wiki/g)).toHaveLength(1);
     expect(await page([])).toMatch(/<span class="tile tint-\d" aria-hidden="true">W</);

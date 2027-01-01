@@ -164,8 +164,8 @@ const kim: PersonDetail = {
   memberships: [],
   sponsors: [],
   access: [
-    { name: "Demo", claims: {}, can: [], paths: rights.map(path), blocked: [] },
-    { name: "Administration", claims: {}, can: [], paths: [], blocked: [] },
+    { clientId: "demo", name: "Demo", claims: {}, can: [], paths: rights.map(path), blocked: [] },
+    { clientId: "admin", name: "Administration", claims: {}, can: [], paths: [], blocked: [] },
   ],
   sessions: [],
 };

@@ -16,6 +16,7 @@ import { MINUTE } from "../../apps/iam/src/runtime.ts";
 import { SELECTORS } from "../../apps/iam/src/selectors.ts";
 import { endSession, takeOutOfService } from "../../apps/iam/src/sessions.ts";
 import { createApp } from "../../apps/iam/src/web/app.ts";
+import { loadAppIcons } from "../../apps/iam/src/web/app-icons.ts";
 import { brandingSchema, loadBrands } from "../../apps/iam/src/web/branding.ts";
 import { tokenFor } from "../../apps/iam/src/web/shared.ts";
 import { Browser, config, ORIGIN } from "./browser.ts";
@@ -567,6 +568,40 @@ describe("S02 a change from the form to the result", () => {
 });
 
 describe("the portal's pages", () => {
+  test("W5-8 show the icon of an application wherever they name it", async () => {
+    const { icons } = await loadAppIcons([{ clientId: "demo", icon: "grafana" }]);
+    const signIn = { begin: async () => ({ url: "", transaction }), finish: async () => answer() };
+    const policies = () => shown;
+    const drawing = new Browser(
+      createPortal({ config, context: db.runtime, brand, signIn, policies, icons, script: "" }),
+      ADMIN,
+    );
+    expect((await drawing.open("/icons/demo")).response.headers.get("location")).toBe(
+      "/auth/login",
+    );
+    await enter();
+    drawing.cookies = portal.cookies;
+    const { groupId } = await w.admitted("team", [[w.robin.id]]);
+    for (const path of [
+      "/applications",
+      "/applications/demo",
+      "/applications/demo/access",
+      `/groups/${groupId}`,
+      `/people/${w.robin.id}`,
+    ])
+      expect((await drawing.open(path)).text, path).toContain(
+        '<img class="tile" src="/icons/demo" alt="" />',
+      );
+    const shownIcon = await drawing.send("/icons/demo");
+    expect([shownIcon.status, shownIcon.headers.get("content-type")]).toEqual([
+      200,
+      "image/svg+xml",
+    ]);
+    for (const path of ["/icons/other", "/icons/none"])
+      expect((await drawing.open(path)).response.status, path).toBe(404);
+    expect((await page("/applications/demo")).text).not.toContain("/icons/");
+  });
+
   test("all open, escape what people typed and carry the security headers", async () => {
     await enter();
     const { groupId } = await w.admitted("<i>team</i>", [[w.robin.id]]);

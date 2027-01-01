@@ -63,6 +63,7 @@ import {
   type Env,
   type Log,
   protect,
+  sendImage,
   serveAssets,
   source as sourceOf,
   tokenFor,
@@ -269,6 +270,7 @@ export function createApp({
     brand: apps,
     person: { id: me.id, name: me.name, email: me.email },
     profile,
+    icons,
     login: config.loginOrigin,
     portal: me.owner && config.portal ? config.adminOrigin : null,
   });
@@ -286,7 +288,7 @@ export function createApp({
     const hidden = config.clients.filter((one) => one.hidden).map((one) => one.clientId);
     const shown = me.apps.filter((one) => !hidden.includes(one.clientId));
     const signed = homeShell(c, me, session.method === "passkey");
-    return c.html(appsPage(signed, shown, address, icons));
+    return c.html(appsPage(signed, shown, address));
   });
   // Only for who can open the application, or the icons would tell anybody which ones there are.
   app.get("/icons/:client", async (c) => {
@@ -294,7 +296,7 @@ export function createApp({
     const image = icons.get(
       own.find((one) => one.clientId === c.req.param("client"))?.clientId ?? "",
     );
-    return image ? c.body(image.body, 200, { "content-type": image.type }) : c.notFound();
+    return sendImage(c, image);
   });
   // The address of the profile until now.
   app.get("/security", (c) => c.redirect("/profile"));

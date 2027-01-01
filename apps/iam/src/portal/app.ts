@@ -38,7 +38,7 @@ import {
   showPolicyHistory,
 } from "../policies.ts";
 import { after, type Context, MINUTE, Refused } from "../runtime.ts";
-import type { Brands } from "../web/branding.ts";
+import type { Brands, Image } from "../web/branding.ts";
 import { Rejected } from "../web/errors.ts";
 import { AttemptLimit } from "../web/limits.ts";
 import {
@@ -48,6 +48,7 @@ import {
   type Env,
   type Log,
   protect,
+  sendImage,
   serveAssets,
   source,
   tokenFor,
@@ -89,6 +90,8 @@ export interface PortalOptions {
   policies: () => PolicyReport | NoPolicies;
   /** What the files say about the applications. Null if they could not be read. */
   catalog?: Catalog | null;
+  /** Of applications, by client ID. */
+  icons?: ReadonlyMap<string, Image>;
   /** The bundled browser script. */
   script: string;
   log?: Log;
@@ -142,6 +145,7 @@ export function createPortal({
   brand: { administration: brand, organization },
   policies,
   catalog = null,
+  icons = new Map(),
   script,
   log = () => {},
 }: PortalOptions) {
@@ -162,6 +166,7 @@ export function createPortal({
       login: config.loginOrigin,
       portal: config.adminOrigin,
       profile: true,
+      icons,
     };
   };
 
@@ -321,6 +326,10 @@ export function createPortal({
   app.get("/groups/:id", async (c) =>
     c.html(groupPage(await shell(c), await showGroup(context, reference(c), c.req.param("id")))),
   );
+  app.get("/icons/:client", async (c) => {
+    await showOwner(context, reference(c));
+    return sendImage(c, icons.get(c.req.param("client")));
+  });
   app.get("/applications", async (c) =>
     c.html(applicationsPage(await shell(c), await listApplications(context, reference(c)))),
   );

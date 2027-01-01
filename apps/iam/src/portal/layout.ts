@@ -10,6 +10,8 @@ export interface Signed extends Shell {
   login: string;
   /** Not for someone who signed in with a password. */
   profile: boolean;
+  /** The client IDs of the applications with a picture of their own. */
+  icons?: { has(id: string): boolean };
   /** Only in the portal, where the look does not say whose installation this is. */
   organization?: string | null;
   /** Only in the portal, for whoever may read them. */
@@ -54,8 +56,9 @@ const letters = (name: string) =>
     .join("");
 export const face = (name: string) =>
   html`<span class="face" aria-hidden="true">${letters(name)}</span>`;
-/** Always the same color for the same application. Inline styles are not allowed here. */
-export const tile = (name: string) => {
+/** Its icon, or a letter that always has the same color. Inline styles are not allowed here. */
+export const tile = ({ icons }: Signed, clientId: string, name: string) => {
+  if (icons?.has(clientId)) return html`<img class="tile" src="/icons/${clientId}" alt="" />`;
   const tint = [...name].reduce((sum, part) => sum + (part.codePointAt(0) ?? 0), 0) % 6;
   return html`<span class="tile tint-${tint}" aria-hidden="true">${[...name][0]?.toUpperCase()}</span>`;
 };

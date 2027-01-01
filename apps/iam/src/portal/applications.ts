@@ -57,7 +57,7 @@ export const applicationsPage = (shell: Signed, applications: ApplicationRow[]) 
       <ul>
         ${applications.map((app) =>
           row(
-            tile(app.name),
+            tile(shell, app.clientId, app.name),
             link(`/applications/${app.clientId}`, app.name),
             `${app.enabled ? "" : "Nobody now, "}${counted(app.enabled ? app.people : app.kept, "person", "people")}${app.enabled ? "" : " once it is on"} · ${counted(app.groups, "group", "groups")}`,
             html`${app.enabled ? "" : html`<span class="badge" data-state="suspended">Turned off</span>`}${icon("next")}`,
@@ -81,7 +81,7 @@ const pageOf = (shell: Signed, app: ApplicationDetail, view: keyof typeof TABS, 
     shell,
     {
       title: app.name,
-      picture: tile(app.name),
+      picture: tile(shell, app.clientId, app.name),
       section: "applications",
       inside: true,
       about: app.enabled ? "" : "Turned off. Nobody can use it. The access given in it is kept.",

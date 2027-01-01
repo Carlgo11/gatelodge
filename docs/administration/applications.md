@@ -69,7 +69,7 @@ branding:
 
 Helm doesn't see what is in it. After another picture with the same name, restart the login service. Without Helm, `branding.iconsFolder` is the absolute path of the folder.
 
-An address of an image on another site is refused, because these pages load nothing from elsewhere. Otherwise that site would learn who signs in here, and when. An icon that is missing or can't be used stops nothing. The letter stays, and the check before an upgrade or the log of the login service says why, as `branding`.
+An address of an image on another site is refused, because these pages load nothing from elsewhere. Otherwise that site would learn who signs in here, and when. The icon also stands beside the application in the portal. An icon that is missing or can't be used stops nothing. The letter stays, and the check before an upgrade or the log of the login service says why, as `branding`.
 
 The names and logos of Simple Icons are trademarks of their owners, and some ask for [more than the license does](https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md).
 

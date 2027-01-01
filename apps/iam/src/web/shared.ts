@@ -7,7 +7,7 @@ import type { Config } from "../config.ts";
 import { correlated } from "../correlation.ts";
 import { IssuerUnavailable, StaleChallenge } from "../issuer.ts";
 import { digestOf, Refused } from "../runtime.ts";
-import type { Brand } from "./branding.ts";
+import type { Brand, Image } from "./branding.ts";
 import { PUBLIC, Rejected } from "./errors.ts";
 import { sourceKey } from "./limits.ts";
 
@@ -102,6 +102,9 @@ export function protect(
   app.notFound((c) => c.json({ error: "not_found", correlationId: c.get("correlationId") }, 404));
 }
 
+export const sendImage = (c: C, image: Image | undefined) =>
+  image ? c.body(image.body, 200, { "content-type": image.type }) : c.notFound();
+
 /** The only files a browser gets. Nothing here depends on who asks. */
 export function serveAssets(app: Hono<Env>, brands: Brand[], scriptPath: string, script: string) {
   app.get(scriptPath, (c) => c.body(script, 200, { "content-type": "text/javascript" }));
@@ -115,8 +118,7 @@ export function serveAssets(app: Hono<Env>, brands: Brand[], scriptPath: string,
     app.get(`${at}/brand.css`, (c) => c.body(css, 200, { "content-type": "text/css" }));
     const images = { logo, "logo-dark": logoDark, icon, background };
     for (const [name, image] of Object.entries(images))
-      if (image)
-        app.get(`${at}/${name}`, (c) => c.body(image.body, 200, { "content-type": image.type }));
+      if (image) app.get(`${at}/${name}`, (c) => sendImage(c, image));
   }
   for (const subset of ["latin", "latin-ext"]) {
     const file = `@fontsource-variable/instrument-sans/files/instrument-sans-${subset}-wght-normal.woff2`;

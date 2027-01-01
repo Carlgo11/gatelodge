@@ -147,7 +147,7 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | U4-6 | Chart | After a lost database a whole restore in a cluster ends with an installation that runs, with only the rights the guide names. |
 | W5-3 | Unit/Chart | A logo of another kind than its name says, or two that are too large together, are refused before an upgrade and by `ssoctl`, with the setting named. |
 | W5-4 | Unit | Text keeps its contrast with extreme colors. The background is only behind the sign-in pages, and the service starts without it if it is missing. |
-| W5-8 | Unit/DB/Chart | My apps lists no grants and leaves out applications that are hidden, which can still be opened. An icon is a name of Simple Icons or a file, never an address. Only who can open the application gets it. One that can't be used is named, and stops neither an upgrade nor the service. |
+| W5-8 | Unit/DB/Chart | My apps lists no grants and leaves out applications that are hidden, which can still be opened. An icon is a name of Simple Icons or a file, never an address. Only who can open the application gets it, and an owner in the portal, which shows it wherever it names the application. One that can't be used is named, and stops neither an upgrade nor the service. |
 | W5-6 | Unit | The mark of Gatelodge at the foot stands only beside an organization's branding, and can be turned off. |
 | W5-7 | Unit/Program | The preview uses the service's own pages, runs nothing, loads nothing from elsewhere and leaves the installation folder alone. |
 | G01 | Unit | Every link between pages, every heading a link names, and every page and heading that a program, setting or comment names is there. |
