@@ -215,6 +215,7 @@ test("U4-3 and U4-5 a restore goes in the guide's order, and asks a person what 
     at(/distrust-restored --confirm=id\.example\.test/),
     at(/scale --replicas=1/),
     at(/delete jwk hydra\.openid\.id-token/),
+    at(/delete jwk hydra\.jwt\.access-token/),
   ];
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((a, b) => a - b));

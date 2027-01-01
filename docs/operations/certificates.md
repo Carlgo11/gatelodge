@@ -156,10 +156,11 @@ If you did it in the wrong order: the login service and the worker keep the old 
 
 ## Replace the signing keys
 
-Do this when a signing key may have leaked. Only someone who can run commands in the issuer's container can. Open sessions go on. Whoever signs in within the next minute may have to try again.
+Do this when a signing key may have leaked. Only someone who can run commands in the issuer's container can. Applications trust every key that Hydra publishes, so this deletes both of its sets. Open sessions go on. Whoever signs in within the next minute may have to try again.
 
 ```sh
 kubectl -n gatelodge exec deployment/gatelodge-hydra -c hydra -- hydra delete jwk hydra.openid.id-token --endpoint http://127.0.0.1:4445
+kubectl -n gatelodge exec deployment/gatelodge-hydra -c hydra -- hydra delete jwk hydra.jwt.access-token --endpoint http://127.0.0.1:4445
 kubectl -n gatelodge rollout restart deployment gatelodge-iam
 ```
 

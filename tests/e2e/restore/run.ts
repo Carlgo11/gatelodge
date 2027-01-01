@@ -7,7 +7,7 @@ const options = {
   files: ["deploy/dev/compose.demo.yml", "tests/e2e/sso/compose.sso.yml"],
   services: ["edge", "demo"],
 };
-const KEYS = "hydra.openid.id-token";
+const KEYS = ["hydra.openid.id-token", "hydra.jwt.access-token"];
 const check = (condition: boolean, message: string) => {
   if (!condition) throw new Error(message);
 };
@@ -31,7 +31,8 @@ const code = await withStack(options, async (stack) => {
       compose(stack, "exec", "-T", "hydra", "hydra", ...args, "-e", "http://127.0.0.1:4445"),
       `hydra ${args[0]}`,
     );
-  const signingKeys = () => sql("hydra", `SELECT kid FROM hydra_jwk WHERE sid = '${KEYS}'`);
+  const signingKeys = () =>
+    sql("hydra", `SELECT kid FROM hydra_jwk WHERE sid IN ('${KEYS.join("', '")}')`);
   // Without what they depend on, or the database, which is only in memory, would start empty.
   const start = (...services: string[]) =>
     must(
@@ -63,7 +64,7 @@ const code = await withStack(options, async (stack) => {
       await stop("edge", ...service);
       const old = await signingKeys();
       await operator("distrust-restored", ["id.example.test"]);
-      await hydra("delete", "jwk", KEYS);
+      for (const set of KEYS) await hydra("delete", "jwk", set);
       check(old !== "" && (await signingKeys()) === "", "R01: the restored signing key is there");
       const remembered = "SELECT count(*) FROM hydra_oauth2_authentication_session";
       const tokens = "SELECT count(*) FROM hydra_oauth2_access WHERE active";

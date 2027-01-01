@@ -518,9 +518,12 @@ const RUN: Record<Stage, (doing: Doing) => Promise<void>> = {
       await scale(target, ["hydra", "worker"], 1);
       const waits = await until(() => readyOr(target, ["hydra", "worker"]), goOn);
       if (waits) throw new Stop(EXIT.wrong, [waits, "Read its log"]);
-      const gone = await atIssuer(target, ["delete", "jwk", "hydra.openid.id-token"]);
-      if (gone.code !== 0 && !/Unable to locate the resource/.test(gone.stderr + gone.stdout))
-        throw new Stop(EXIT.wrong, ["The old signing keys could not be deleted:", reason(gone)]);
+      // Applications trust every key the issuer publishes, also those that sign nothing.
+      for (const set of ["hydra.openid.id-token", "hydra.jwt.access-token"]) {
+        const gone = await atIssuer(target, ["delete", "jwk", set]);
+        if (gone.code !== 0 && !/Unable to locate the resource/.test(gone.stderr + gone.stdout))
+          throw new Stop(EXIT.wrong, ["The old signing keys could not be deleted:", reason(gone)]);
+      }
     });
     tell("Waiting until the issuer has forgotten everyone");
     await withOperator(target, "read", async ({ read, goOn }) => {

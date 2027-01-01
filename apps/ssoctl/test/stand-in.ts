@@ -156,7 +156,7 @@ function hydra(state: Cluster, save: () => void, [verb = "", , id = ""]: string[
   if (state.broken[`hydra ${verb}`] === "before") refuse("error: unexpected EOF");
   if (verb === "list")
     return print({ items: state.clients.map((client_id) => ({ client_id })), is_last_page: true });
-  if (id === "hydra.openid.id-token") return console.log(id);
+  if (["hydra.openid.id-token", "hydra.jwt.access-token"].includes(id)) return console.log(id);
   if (!state.clients.includes(id))
     refuse(
       '{\n  "error": "Unable to locate the resource",\n  "error_description": ""\n}\nFailed to execute API request, see error above.\ncommand terminated with exit code 1',

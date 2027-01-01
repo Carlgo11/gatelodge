@@ -77,6 +77,7 @@ It uses `pg_restore` and `psql`, and needs [these rights](ssoctl.md#rights-in-th
    kubectl -n gatelodge scale deployment/gatelodge-hydra deployment/gatelodge-worker --replicas=1
    kubectl -n gatelodge rollout status deployment/gatelodge-hydra --timeout=120s
    kubectl -n gatelodge exec deployment/gatelodge-hydra -c hydra -- hydra delete jwk hydra.openid.id-token --endpoint http://127.0.0.1:4445
+   kubectl -n gatelodge exec deployment/gatelodge-hydra -c hydra -- hydra delete jwk hydra.jwt.access-token --endpoint http://127.0.0.1:4445
    ```
 
    Repeat this until it prints 0. If it does not within a minute, read the worker's log. Every sign-out is sent once more after eleven minutes, which this does not wait for.

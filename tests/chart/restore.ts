@@ -24,15 +24,17 @@ const running = async (cluster: Cluster) => {
   const pods = ["get", "pods", "-n", "sso", "-l", label, "--no-headers", "-o", "name"];
   return lines(await kubectl(cluster, pods)).filter(Boolean);
 };
+/** Everything the issuer publishes, which applications trust alike. */
+const SETS = ["hydra.openid.id-token", "hydra.jwt.access-token"];
 const signingKeys = async (cluster: Cluster) => {
-  const query = "SELECT kid FROM hydra_jwk WHERE sid = 'hydra.openid.id-token' ORDER BY kid;";
+  const query = "SELECT sid || kid FROM hydra_jwk WHERE sid LIKE 'hydra.%' ORDER BY kid;";
   return (await psql(cluster, query, "hydra")).trim();
 };
 /** R02 with the guide's own commands, while everything runs. */
 export async function replaceSigningKeys(cluster: Cluster) {
   const hydra = ["exec", "-n", "sso", "deployment/gatelodge-hydra", "-c", "hydra", "--", "hydra"];
-  const key = ["create", "jwk", "hydra.openid.id-token", "--alg", "RS256", "--public"];
-  await kubectl(cluster, [...hydra, ...key, "--endpoint", "http://127.0.0.1:4445"]);
+  const how = ["--alg", "RS256", "--public", "--endpoint", "http://127.0.0.1:4445"];
+  for (const set of SETS) await kubectl(cluster, [...hydra, "create", "jwk", set, ...how]);
   const old = lines(await signingKeys(cluster)).filter(Boolean);
   check(old.length > 0, "the issuer had no signing key");
   await follow(cluster, "operations/certificates.md", "## Replace the signing keys");
@@ -79,8 +81,11 @@ export async function restore(cluster: Cluster, gone: string, ...image: string[]
   const helm = (block: string) => {
     return deploy(cluster, "upgrade", ...image, ...settingsIn(block));
   };
-  const old = await signingKeys(cluster);
-  check(old !== "", "the issuer had no signing key");
+  const old = lines(await signingKeys(cluster));
+  check(
+    SETS.every((set) => old.some((key) => key.startsWith(set))),
+    "the issuer did not have both kinds of keys",
+  );
   await psql(cluster, "DROP DATABASE iam WITH (FORCE);");
 
   await inCluster(cluster, stop);
@@ -119,10 +124,11 @@ export async function restore(cluster: Cluster, gone: string, ...image: string[]
   check(listed.includes(gone), "the backup did not have the application that is gone");
   const reachable = (await running(cluster)).filter((name) => /-(edge|iam)-/.test(name));
   equal(reachable, [], "what people can reach while the issuer is cleaned up");
-  check(!(await signingKeys(cluster)).includes(old), "the old signing key is still there");
+  const left = await signingKeys(cluster);
+  check(!old.some((kid) => left.includes(kid)), "the old signing key is still there");
   await helm(start);
   const keys = await signingKeys(cluster);
-  check(!keys.includes(old), "a signing key from the backup is back");
+  check(!old.some((kid) => keys.includes(kid)), "a signing key from the backup is back");
   const live = "SELECT count(*) FROM iam.credentials WHERE revoked_at IS NULL;";
   equal((await psql(cluster, live, "iam")).trim(), "0", "passkeys that still work");
   return withOperator(cluster, async (operator) => {

@@ -14,10 +14,12 @@ const DATABASE = "postgres.database.svc";
 const WIKI = { serviceIdentity: "wiki", name: "Wiki", callbacks: ["https://wiki.example.test/cb"] };
 const inDatabase = async (cluster: Cluster, query: string, database = "iam") =>
   (await psql(cluster, `${query};`, database)).trim();
+/** Everything the issuer publishes, which applications trust alike. */
+const SETS = ["hydra.openid.id-token", "hydra.jwt.access-token"];
 const signingKeys = (cluster: Cluster) =>
   inDatabase(
     cluster,
-    "SELECT kid FROM hydra_jwk WHERE sid = 'hydra.openid.id-token' ORDER BY kid",
+    "SELECT sid || kid FROM hydra_jwk WHERE sid LIKE 'hydra.%' ORDER BY kid",
     "hydra",
   );
 
@@ -93,8 +95,8 @@ async function useIt(cluster: Cluster, tools: Tools, folder: string, env: Record
   const applied = await ctl(tools, ["app", "apply", "--yes", ...PLACE], { env });
   equal(applied.code, 0, applied.out + applied.err);
   const hydra = ["exec", "-n", "sso", "deployment/gatelodge-hydra", "-c", "hydra", "--", "hydra"];
-  const key = ["create", "jwk", "hydra.openid.id-token", "--alg", "RS256", "--public"];
-  await kubectl(cluster, [...hydra, ...key, "--endpoint", "http://127.0.0.1:4445"]);
+  const how = ["--alg", "RS256", "--public", "--endpoint", "http://127.0.0.1:4445"];
+  for (const set of SETS) await kubectl(cluster, [...hydra, "create", "jwk", set, ...how]);
 }
 
 /** Needs an installation whose first owner has a code. */
@@ -117,12 +119,16 @@ export async function recover(cluster: Cluster, tools: Tools, folder: string) {
   equal((await must(left)).trim(), "", "what the trial left");
   step("U4-1 and U4-2 a backup is made over a verified connection, and restored for a trial");
 
-  const old = await signingKeys(cluster);
-  check(old !== "", "the issuer had no signing key");
+  const old = (await signingKeys(cluster)).split("\n");
+  check(
+    SETS.every((set) => old.some((key) => key.startsWith(set))),
+    "the issuer did not have both kinds of keys",
+  );
   await removeWiki(cluster, tools, folder, env);
   await psql(cluster, "DROP DATABASE iam WITH (FORCE);");
   await restoreAll(cluster, tools, folder, backup, server, env);
-  check(!(await signingKeys(cluster)).includes(old), "a signing key from the backup is back");
+  const now = await signingKeys(cluster);
+  check(!old.some((kid) => now.includes(kid)), "a signing key from the backup is back");
   close();
 }
 async function removeWiki(
