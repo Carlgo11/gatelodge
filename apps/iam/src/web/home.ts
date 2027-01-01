@@ -23,7 +23,7 @@ export const appsPage = (
       : html`<ul class="apps">${apps.map((app) => {
           const to = address(app.clientId);
           return html`<li class="card app">
-            ${icons.has(app.clientId) ? html`<img class="glow" src="/icons/${app.clientId}" alt="" /><img class="tile" src="/icons/${app.clientId}" alt="" />` : tile(app.name)}
+            ${icons.has(app.clientId) ? html`<img class="tile" src="/icons/${app.clientId}" alt="" />` : tile(app.name)}
             <div class="grow">
               ${to ? html`<a class="whole" href="${to}">${app.name}</a>` : html`<strong>${app.name}</strong>`}
               ${Object.keys(app.claims).length > 0 ? html`<small>Gets your ${wordsFor(app.claims)}</small>` : ""}
