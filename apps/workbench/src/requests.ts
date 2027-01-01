@@ -1,0 +1,64 @@
+import { z } from "zod";
+import { OPERATORS, type Operator } from "../../iam/src/selectors.ts";
+import { question } from "./files.ts";
+import type { Node } from "./rules.ts";
+
+// What the page may send. Every request brings the whole draft, because the server keeps none.
+
+export const MOST = { request: 2_000_000, files: 60, file: 200_000 } as const;
+const files = z
+  .array(
+    z.strictObject({
+      name: z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\.yaml$/),
+      text: z.string().max(MOST.file),
+    }),
+  )
+  .max(MOST.files)
+  .refine((all) => new Set(all.map(({ name }) => name)).size === all.length);
+
+const word = z.string().min(1).max(200);
+const operators = [...new Set(Object.values(OPERATORS).flat())] as [Operator, ...Operator[]];
+const condition = z.strictObject({
+  selector: word,
+  operator: z.enum(operators),
+  values: z.array(z.union([z.string().max(1000), z.number(), z.boolean()])).max(300),
+});
+const node: z.ZodType<Node> = z.lazy(() =>
+  z.discriminatedUnion("type", [
+    z.strictObject({ type: z.enum(["all", "any"]), of: z.array(node).min(1).max(50) }),
+    z.strictObject({ type: z.literal("condition"), condition }),
+    z.strictObject({ type: z.literal("source"), expression: z.string().max(10_000) }),
+  ]),
+);
+const names = z.array(word).min(1).max(300);
+const rule = z.strictObject({
+  place: z.strictObject({
+    applications: z.strictObject({ not: z.boolean(), values: names }).exactOptional(),
+    keys: names.exactOptional(),
+  }),
+  when: z.array(node).min(1).max(50),
+});
+const change = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("rules"),
+    kind: word,
+    action: word,
+    rules: z.array(rule).max(50),
+  }),
+  z.strictObject({ type: z.literal("remove"), file: word, index: z.int().min(0) }),
+]);
+const own = z.strictObject({
+  name: z.string().trim().min(1).max(200),
+  question,
+  expected: z.enum(["allow", "step_up", "deny"]),
+});
+export const requests = {
+  read: z.strictObject({ files }),
+  change: z.strictObject({ files, change }),
+  check: z.strictObject({ files }),
+  try: z.strictObject({ files, question }),
+  compare: z.strictObject({ before: files, after: files }),
+  pack: z.strictObject({ files, name: z.string().max(60) }),
+  /** Without cases it only says which there are. */
+  cases: z.strictObject({ files, own: z.array(own).max(500).exactOptional() }),
+};

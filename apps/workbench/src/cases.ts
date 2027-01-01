@@ -2,6 +2,7 @@ import { PORTAL_CLIENT } from "../../iam/src/config.ts";
 import type { Catalog } from "../../iam/src/policy-catalog.ts";
 import type { Condition, Selector } from "../../iam/src/selectors.ts";
 import type { Block } from "./draft.ts";
+import { type Facts, questionFor, USUAL, type Value } from "./question.ts";
 import type { Node, Rule } from "./rules.ts";
 import type { Question } from "./simulate.ts";
 
@@ -14,22 +15,9 @@ export interface Case {
   question: Question;
   expected: "allow" | "deny";
 }
-/** A Wednesday. What rules see of a clock is set apart from it. */
-const NOW = Date.parse("2030-01-02T12:00:00Z");
 const MAX_CASES = 1500;
 const MAX_SOLUTIONS = 12;
 
-type Value = string | number | boolean | string[] | undefined;
-/** What can differ between two requests in the same place. An age is in seconds. */
-type Facts = Record<string, Value>;
-const USUAL: Facts = {
-  method: "password",
-  age: 7200,
-  weekday: 3,
-  time: 12 * 60,
-  proof: false,
-  granted: true,
-};
 const SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600 };
 const secondsOf = (age: unknown) =>
   Number.parseInt(String(age), 10) * (SECONDS[String(age).slice(-1)] ?? 1);
@@ -276,40 +264,6 @@ function solutions(nodes: readonly Node[], selectors: readonly Selector[]): Fact
     if (fits(nodes, facts, selectors) !== false) found.set(JSON.stringify(facts), facts);
   }
   return [...found.values()];
-}
-
-/** In the form that the login service sends. */
-function questionFor(
-  place: { kind: string; application: string; key: string },
-  action: string,
-  facts: Facts,
-): Question {
-  const { method, age, weekday, time, proof, granted, ...known } = facts;
-  const sources: Record<string, Record<string, Value>> = {};
-  for (const [id, value] of Object.entries(known)) {
-    const [source = "", fact = ""] = id.split(".");
-    if (value !== undefined) sources[source] = { ...sources[source], [fact]: value };
-  }
-  return {
-    resource: place,
-    action,
-    actionsHere: granted ? [action] : [],
-    boundProof: proof === true,
-    signals: {
-      now: new Date(NOW).toISOString(),
-      local: {
-        weekday: Number(weekday),
-        hour: Math.floor(Number(time) / 60),
-        minute: Number(time) % 60,
-        zone: "UTC",
-      },
-      signIn: {
-        method: method === "passkey" ? "passkey" : "password",
-        time: new Date(NOW - Number(age) * 1000).toISOString(),
-      },
-      ...(sources as Record<string, Record<string, string>>),
-    },
-  };
 }
 
 /** Everything of a kind in an installation. The portal is an application too. */

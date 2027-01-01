@@ -26,7 +26,7 @@ export const PUBLIC: Record<Refusal, [status: 400 | 401 | 403 | 404 | 409 | 429,
 /** A request refused before it reached a domain service. */
 export class Rejected extends Error {
   constructor(
-    readonly status: 400 | 403 | 429,
+    readonly status: 400 | 401 | 403 | 429 | 503,
     readonly code: string,
   ) {
     super(code);

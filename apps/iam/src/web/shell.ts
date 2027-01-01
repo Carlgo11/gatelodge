@@ -13,6 +13,8 @@ export const counted = (number: number) =>
 export const fact = (name: string, value: Content | string) =>
   html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
 
+/** Its stylesheet and script. The last is the policy workspace, a program of its own. */
+type Look = "app" | "portal" | "workspace";
 export interface Shell {
   brand: Brand;
   csrf: string;
@@ -36,7 +38,7 @@ export const attribution = html`<p class="attribution"><span aria-hidden="true">
 export const documentOf = (
   { brand, csrf }: Shell,
   title: string,
-  { style, script }: { style: "app" | "portal"; script: "app" | "portal" },
+  { style, script }: { style: Look; script?: Look },
   body: Content,
 ) => html`<!doctype html>
 <html lang="en">
@@ -49,7 +51,7 @@ export const documentOf = (
     <link rel="stylesheet" href="/assets/base.css" />
     <link rel="stylesheet" href="/assets/${style}.css" />
     <link rel="stylesheet" href="${brand.at}/brand.css" />
-    <script type="module" src="/assets/${script}.js"></script>
+    ${script ? html`<script type="module" src="/assets/${script}.js"></script>` : ""}
   </head>
   <body>${body}</body>
 </html>`;

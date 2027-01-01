@@ -1,0 +1,268 @@
+/* Colors, text and focus come from base.css and brand.css. */
+body {
+  font: 1rem / 1.5 var(--text);
+}
+header {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+header button {
+  margin-left: auto;
+}
+.brand {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--ink);
+  text-decoration: none;
+}
+.brand img,
+.brand svg {
+  display: block;
+  height: 1.75rem;
+  max-width: 10rem;
+}
+.place-name,
+small,
+.about {
+  color: var(--quiet);
+}
+main {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+main.narrow {
+  max-width: 32rem;
+}
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.25;
+}
+h1 {
+  font-size: 1.75rem;
+}
+h2 {
+  font-size: 1.25rem;
+}
+h3 {
+  font-size: 1.0625rem;
+}
+h4 {
+  font-size: 1rem;
+}
+p {
+  margin: 0.5rem 0;
+}
+.title,
+.tools,
+.values,
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+.title {
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.proposed {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--field);
+  border-radius: 0.5rem;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  gap: 1.5rem;
+  align-items: start;
+}
+aside,
+#rules {
+  display: grid;
+  gap: 1rem;
+}
+#rules {
+  margin-top: 0.75rem;
+}
+.card,
+.warning {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--pane);
+}
+.locked {
+  border-style: dashed;
+}
+.rule {
+  margin: 0.75rem 0;
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--line);
+}
+.rule ul,
+ul.wrong,
+ul.warnings,
+ul.different {
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.own li {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: center;
+}
+.own small,
+.field small {
+  display: block;
+}
+#cases,
+.field,
+.rule,
+code,
+li {
+  overflow-wrap: anywhere;
+}
+button,
+a.main,
+input:not([type="checkbox"]),
+select {
+  min-height: 2.75rem;
+  border-radius: 0.75rem;
+  font: inherit;
+}
+button,
+a.main {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--line);
+  background: var(--chosen);
+  color: var(--ink);
+  text-decoration: none;
+}
+button.main,
+a.main {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+button.link,
+button.quiet {
+  padding-inline: 0.5rem;
+  border-color: transparent;
+  background: none;
+  color: var(--link);
+}
+button.quiet {
+  color: var(--quiet);
+}
+input:not([type="checkbox"]),
+select {
+  max-width: 100%;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--field);
+  background: var(--pane-solid);
+  color: var(--ink);
+}
+input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--link);
+}
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+}
+.day,
+.check {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.chips li {
+  display: flex;
+  align-items: center;
+  padding-left: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+dialog {
+  width: min(56rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.5rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--pane-solid);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+dialog .tools {
+  margin-top: 1rem;
+}
+.condition {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.condition small {
+  flex-basis: 100%;
+}
+.group {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0 0.5rem 1rem;
+  border-left: 3px solid var(--field);
+}
+pre {
+  max-height: 60vh;
+  margin: 0;
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--well);
+  font:
+    0.875rem / 1.5 ui-monospace,
+    monospace;
+}
+@media (max-width: 60rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 36rem) {
+  main {
+    padding: 1rem;
+  }
+  .condition > select,
+  .condition > input,
+  .condition > .values {
+    flex-basis: 100%;
+  }
+}

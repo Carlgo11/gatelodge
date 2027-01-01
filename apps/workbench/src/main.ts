@@ -1,4 +1,4 @@
-// The policy workspace without a page, for a terminal and for CI. It reads files and runs Cerbos.
+// The policy workspace for a terminal and for CI, and "serve" for its page.
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { defused } from "../../iam/src/plain.ts";
@@ -97,6 +97,14 @@ const commands: {
             : `${different.length} of ${ran} cases are decided differently`,
         ],
       };
+    },
+  },
+  {
+    usage: "serve CONFIG",
+    run: async ([path = ""]) => {
+      const { serve } = await import("./serve.ts");
+      await serve(path);
+      return { lines: [] };
     },
   },
 ];
