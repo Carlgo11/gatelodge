@@ -61,8 +61,23 @@ const code = await withStack(options, async (stack) => {
           ["sso/sso", "--shard=2/2"],
           ["sso/portal", "--workers=1"],
         ];
+  // Five browsers at once are too many for a small computer, such as those of GitHub. There they take
+  // turns. All containers exist all the time, or the next would get the address of the one before.
+  const how =
+    navigator.hardwareConcurrency > 4
+      ? ["browser", "--workers=2"]
+      : ["-e", "TURN=/exchange/turn", "browser", "--workers=1"];
+  // The same goes for the one that waits for all others.
+  const last =
+    chosen.length === 0
+      ? compose(
+          stack,
+          ...["run", "--rm", "-T", "-e", "AFTER=/exchange/others-done"],
+          ...["browser", "--workers=1", "sso/closed"],
+        )
+      : undefined;
   const runs = await Promise.all(
-    shares.map((share) => compose(stack, "run", "--rm", "-T", "browser", "--workers=2", ...share)),
+    shares.map((share) => compose(stack, "run", "--rm", "-T", ...how, ...share)),
   );
   const tests = {
     code: runs.find((run) => run.code !== 0)?.code ?? 0,
@@ -109,10 +124,11 @@ const code = await withStack(options, async (stack) => {
     check(left > 0 && left === all - before, `O04: ${all} sessions, ${before} ended, ${left} left`);
     console.log(`O04: ${queued} entries delivered, ${before} of ${all} issuer sessions ended`);
   }
-  if (tests.code === 0 && chosen.length === 0) {
-    const last = await compose(stack, "run", "--rm", "-T", "browser", "--workers=1", "sso/closed");
-    console.log(last.stdout);
-    Object.assign(tests, last);
+  await Bun.write(join(exchange, "others-done"), "");
+  if (last) {
+    const closed = await last;
+    console.log(closed.stdout);
+    if (tests.code === 0) Object.assign(tests, closed);
   }
   if (process.env.SHOTS) {
     await mkdir(process.env.SHOTS, { recursive: true });

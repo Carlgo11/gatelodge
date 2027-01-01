@@ -13,3 +13,5 @@ updates:
   - package-ecosystem: docker-compose
     directory: /deploy/dev
     schedule: { interval: weekly }
+    # The data of one major version does not open with the next.
+    ignore: [{ dependency-name: postgres, update-types: ["version-update:semver-major"] }]

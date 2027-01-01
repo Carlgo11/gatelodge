@@ -252,6 +252,18 @@ describe("B01 host resolution", () => {
   });
 });
 
+/** A CA that was valid on one day of 2020. Older versions of openssl can't make one. Nobody has its key. */
+const EXPIRED = `-----BEGIN CERTIFICATE-----
+MIIBYTCCAQagAwIBAgIUTNMHkm3nj+gi+KW2fxJVEEF8tpcwCgYIKoZIzj0EAwIw
+FjEUMBIGA1UEAwwLZXhwaXJlZC5wZW0wHhcNMjAwMTAxMDAwMDAwWhcNMjAwMTAy
+MDAwMDAwWjAWMRQwEgYDVQQDDAtleHBpcmVkLnBlbTBZMBMGByqGSM49AgEGCCqG
+SM49AwEHA0IABCGAXug7ndPRgve/jKUEPSqWw0Z4gzJB1sXQT1L96+NGPa3mZfUe
+1q8i3l1yvT2SV0HwX/402D8yJQ4h7hU0T6SjMjAwMB0GA1UdDgQWBBTTebsr6EGL
+PcbT/Uyl7iAnc5tr6zAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYC
+IQDx7bEv/+Z8nNc4rJWtbV+26PBspS81QJiQLjJKbroXJQIhAKwbZ0gJPHFD8Qra
+qda3X2vUM9YEb09DtYqArQxQV+xv
+-----END CERTIFICATE-----
+`;
 describe("B01 trust roots on disk", () => {
   let dir = "";
   beforeAll(async () => {
@@ -259,11 +271,11 @@ describe("B01 trust roots on disk", () => {
   });
   afterAll(() => rm(dir, { recursive: true, force: true }));
 
-  async function certificate(name: string, isCa: boolean, validity = ["-days", "1"]) {
+  async function certificate(name: string, isCa: boolean) {
     const path = join(dir, name);
     const run = Bun.spawnSync([
       ..."openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes".split(" "),
-      ...validity,
+      ...["-days", "1"],
       ...["-subj", `/CN=${name}`, "-addext", `basicConstraints=critical,CA:${isCa}`],
       ...["-keyout", join(dir, "discarded.key"), "-out", path],
     ]);
@@ -287,8 +299,8 @@ describe("B01 trust roots on disk", () => {
     const ca = await certificate("ca.pem", true);
     const bundle = join(dir, "bundle.pem");
     await Bun.write(bundle, (await Bun.file(ca).text()) + (await Bun.file(leaf).text()));
-    const past = ["-not_before", "20200101000000Z", "-not_after", "20200102000000Z"];
-    const expired = await certificate("expired.pem", true, past);
+    const expired = join(dir, "expired.pem");
+    await Bun.write(expired, EXPIRED);
     const unusable = [join(dir, "absent.pem"), join(dir, "junk.pem"), leaf, bundle, expired];
     for (const root of unusable) {
       await expect(load(root), root).rejects.toThrow("trustRoots");
