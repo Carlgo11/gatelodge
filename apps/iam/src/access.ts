@@ -4,6 +4,7 @@ import { type AuthenticationContext, contextOf, methodOf } from "./authenticatio
 import { PORTAL_CLIENT } from "./config.ts";
 import { findProof, useProof } from "./passkeys.ts";
 import { type PolicyEvaluator, type PolicyInput, PolicyUnavailable } from "./policy.ts";
+import { askWithStep, betterEvidence } from "./policy-step.ts";
 import {
   after,
   type Context,
@@ -24,8 +25,6 @@ import { readSignals, type SignalSettings, type Signals } from "./signals.ts";
 /** The administration portal. Its admission is ownership, which no group can give. */
 export const ADMIN_CLIENT = PORTAL_CLIENT;
 const OPERATION_LIFETIME = 5 * MINUTE;
-/** How long a passkey check counts as new, so that asking for another would not help. */
-const NEW_SIGN_IN_SECONDS = 60;
 /** Different changes one sign-in can leave waiting for verification in one application. */
 const MAX_WAITING = 20;
 
@@ -136,23 +135,18 @@ export type Decision =
   | { id: string; outcome: "step_up"; operation: string; expiresAt: Date };
 type Verdict = { outcome: Decision["outcome"]; reason: string };
 
-/**
- * Asks whether better evidence would help only after the plain question was denied. That answer
- * never allows. It only says what to ask the person for.
- */
 async function evaluate(
   evaluator: PolicyEvaluator,
   facts: Facts,
   signals: Signals,
-  better: Partial<Pick<PolicyInput, "boundProof" | "signals">> | null,
+  better: Parameters<typeof askWithStep>[2],
 ): Promise<Verdict> {
   if (!facts.eligible) return { outcome: "deny", reason: facts.reason };
   const plain = { ...facts.input, boundProof: false, signals };
   try {
-    if ((await evaluator(plain)) === "allow") return { outcome: "allow", reason: "granted" };
-    if (better && (await evaluator({ ...plain, ...better })) === "allow")
-      return { outcome: "step_up", reason: "proof_needed" };
-    return { outcome: "deny", reason: "policy" };
+    const outcome = await askWithStep(evaluator, plain, better);
+    const reasons = { allow: "granted", step_up: "proof_needed", deny: "policy" } as const;
+    return { outcome, reason: reasons[outcome] };
   } catch (error) {
     if (!(error instanceof PolicyUnavailable)) throw error;
     return { outcome: "unavailable", reason: "policy_unavailable" };
@@ -644,13 +638,8 @@ export async function openApplication(
   const about = { ...subject, sessionId: session.id, now };
   const event = eventId ?? login.event;
   const signals = await readSignals(context.sql, policy, about, event);
-  // Here the better evidence is a new sign-in. One that just happened cannot be improved, so nobody
-  // is sent around in circles.
-  const { method, time } = signals.signIn;
-  const isNew =
-    method === "passkey" && now.getTime() - new Date(time).getTime() < NEW_SIGN_IN_SECONDS * 1000;
-  const fresh: Signals = { ...signals, signIn: { method: "passkey", time: signals.now } };
-  const better = isNew || !passkeyFits || !login.passkey ? null : { signals: fresh };
+  // Here the better evidence is a new sign-in, if this application takes one with a passkey.
+  const better = passkeyFits && login.passkey ? betterEvidence("application", signals) : null;
   const answer = await evaluate(policy.evaluator, asked, signals, better);
   const id = crypto.randomUUID();
   return context.sql.begin(async (tx) => {

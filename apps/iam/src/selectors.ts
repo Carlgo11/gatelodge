@@ -272,7 +272,8 @@ function readTime(text: string): Condition | null {
     operator: "between",
     values: [start, end],
   });
-  const one = span(text);
+  // Brackets around all of it are gone here.
+  const one = span(text) ?? span(`( ${text} )`);
   if (one) return between(...one);
   // The operator between both sides is the only one outside brackets.
   const [, left = "", operator, right = ""] =
@@ -344,6 +345,8 @@ export function readCondition(text: string, selectors: readonly Selector[]): Con
     const [, id = ""] = not;
     const all = textsIn(not[2] ?? not[3]);
     const unknown = selectors.find((one) => one.id === id)?.unknown ?? [];
+    // Without all of them it lets in what says nothing, so it is not the same.
+    if (unknown.some((value) => !all.includes(value))) return null;
     // If nothing but those are excluded, they are what it is about.
     const wanted = all.filter((value) => !unknown.includes(value));
     const values = wanted.length > 0 ? wanted : all;

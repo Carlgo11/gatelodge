@@ -2,10 +2,11 @@
 import { loadConfig, workloadTls } from "./config.ts";
 import { POLICY_VERDICTS } from "./operator-answers.ts";
 import { cerbosEvaluator } from "./policy.ts";
-import { readCatalog } from "./policy-catalog.ts";
+import { describeCatalog, readCatalog } from "./policy-catalog.ts";
 import { copyPolicies, packPolicies, readPolicies } from "./policy-package.ts";
 import { type Answer, type Asking, askUntilAnswered, judge } from "./policy-questions.ts";
 import { startPolicies } from "./policy-start.ts";
+import { sources } from "./sources.ts";
 
 /** Without it, policies can name no application but the portal. */
 const catalogAt = async (path: string | undefined) => (path ? readCatalog(path) : undefined);
@@ -36,6 +37,11 @@ const commands: { usage: string; run: (args: string[]) => Promise<string> }[] = 
     usage: "show FOLDER [APPLICATIONS]",
     run: async ([folder = "", applications]) =>
       (await readPolicies(folder, await catalogAt(applications))).revision,
+  },
+  {
+    usage: "catalog APPLICATIONS [TIMEZONE]",
+    run: async ([applications = "", timeZone = "UTC"]) =>
+      describeCatalog(await readCatalog(applications), sources, timeZone).trimEnd(),
   },
   {
     // Stands in front of the policy service, which starts only with what this copied.

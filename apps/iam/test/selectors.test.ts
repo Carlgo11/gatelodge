@@ -51,7 +51,7 @@ test("P2-2 other spellings are read only if they mean the same", () => {
     [`${S}.local.hour <= 17`, time([0, 18 * 60])],
     [`${S}.local.hour == 7`, time([7 * 60, 8 * 60])],
     [`${S}.local.weekday <= 5`, { selector: "local.weekday", values: [1, 2, 3, 4, 5] }],
-    [`${S}.country.code > '' && !(${S}.country.code == 'SE')`, { operator: "isNot" }],
+    [`${S}.device.os > '' && !(${S}.device.os == 'x')`, { operator: "isNot" }],
   ] as const)
     expect(read(text), text).toMatchObject(condition as object);
   for (const text of [
@@ -66,6 +66,7 @@ test("P2-2 other spellings are read only if they mean the same", () => {
     // These let in what is empty or unknown.
     `${S}.country.code != "SE"`,
     `!(${S}.country.code in ["SE"])`,
+    `${S}.country.code > "" && !(${S}.country.code in ["XX", "SE"])`,
     `!("a" in ${S}.device.tags)`,
     // Two facts, or another type than declared.
     `${S}.country.code > "" && !(${S}.device.os in ["SE"])`,

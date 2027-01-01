@@ -143,7 +143,7 @@ function wordsFor(tokens: Token[], { local, selectors }: Reading): Partial<Check
   return { words: nameWords(target), target };
 }
 
-interface Reading {
+export interface Reading {
   local: Variables;
   selectors: readonly Selector[];
 }
@@ -193,7 +193,7 @@ function explainExpression(source: string, about: Reading): ConditionView {
 /** So that a long list of parts does not take long. */
 const MAX_JOINED = 20;
 
-function explainMatch(match: Match, about: Reading): ConditionView {
+export function explainMatch(match: Match, about: Reading): ConditionView {
   if ("expr" in match) return explainExpression(match.expr, about);
   const [type, { of }] =
     "all" in match ? (["all", match.all] as const) : (["any", match.any] as const);

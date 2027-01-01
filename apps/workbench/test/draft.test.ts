@@ -1,0 +1,240 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { type Change, changeDraft, type File, NotChanged, readPage } from "../src/draft.ts";
+import type { Node, Rule } from "../src/rules.ts";
+import { catalog, makeUp } from "./made-up.ts";
+
+const root = join(import.meta.dir, "../../..");
+const example = await Bun.file(join(root, "examples/policies/application.yaml")).text();
+const files = (text = example, name = "application.yaml"): File[] => [{ name, text }];
+const rulesIn = (given: File[], at = 0) => {
+  const block = readPage(given, catalog).blocks[at];
+  if (!block || !("rules" in block)) throw new Error(JSON.stringify(block));
+  return structuredClone(block.rules);
+};
+const set = (rules: Rule[], kind = "application", action = "open"): Change => ({
+  type: "rules",
+  kind,
+  action,
+  rules,
+});
+const managed: Node = {
+  type: "condition",
+  condition: { selector: "device.managed", operator: "is", values: [true] },
+};
+const password: Node = {
+  type: "condition",
+  condition: { selector: "signIn.method", operator: "is", values: ["password"] },
+};
+const demo = { applications: { not: false, values: ["demo"] } };
+/** The lines that are gone, and how many are new. */
+function difference(before: string, after: string) {
+  const [old, now] = [before.split("\n"), after.split("\n")];
+  const gone = old.filter((line) => !now.includes(line));
+  return { gone, added: now.length - (old.length - gone.length) };
+}
+
+test("P2-3 the example is shown completely, and writing what is there changes no character", () => {
+  const rules = rulesIn(files());
+  expect(JSON.stringify(rules)).not.toContain('"source"');
+  expect(changeDraft(files(), set(rules), catalog)).toEqual(files());
+});
+
+test("P2-3 a change touches only its place, and comments stay", () => {
+  const rules = rulesIn(files());
+  const [rule] = rules;
+  (rule?.when[0] as { condition: { values: string[] } }).condition.values = ["SE", "DK"];
+  const [next] = changeDraft(files(), set(rules), catalog);
+  const { gone, added } = difference(example, next?.text ?? "");
+  expect(gone.map((line) => line.trim())).toEqual([
+    '- expr: V.signals.country.code in ["SE", "NO"]',
+  ]);
+  expect(added).toBe(1);
+
+  // One more rule is one more part at the end, and taking it away again leaves the file as it was.
+  const more = changeDraft(
+    files(),
+    set([...rulesIn(files()), { place: demo, when: [managed] }]),
+    catalog,
+  );
+  expect(difference(example, more[0]?.text ?? "").gone).toEqual([]);
+  expect(more[0]?.text).toContain("# Outside office hours only right after a passkey check");
+  expect(rulesIn(more)).toHaveLength(2);
+  expect(changeDraft(more, set(rulesIn(files())), catalog)).toEqual(files());
+});
+
+test("P2-3 what nobody here understands stays as it is, in its place", () => {
+  const odd = `request.principal.attr.signals.local.minute < 30`;
+  const text = example.replace("V.signals.device.managed == true", odd);
+  const rules = rulesIn(files(text));
+  expect(rules[0]?.when[1]).toEqual({ type: "source", expression: odd });
+  rules[0]?.when.push(password);
+  const [next] = changeDraft(files(text), set(rules), catalog);
+  expect(difference(text, next?.text ?? "")).toEqual({ gone: [], added: 1 });
+});
+
+const policy = (rules: string, kind = "application") =>
+  `apiVersion: api.cerbos.dev/v1\nresourcePolicy:\n  version: a_1\n  resource: ${kind}\n  rules:\n${rules}`;
+const ruleText = (match: string, actions = "[open]") =>
+  `    - actions: ${actions}\n      effect: EFFECT_ALLOW\n      roles: [authenticated]\n${match}`;
+const GRANT = `'"open" in request.principal.attr.actionsHere'`;
+const MANAGED = "request.principal.attr.signals.device.managed == true";
+
+test("P2-3 rules that the page can't show are locked with a reason, and refuse a change", () => {
+  const grant = `      condition: { match: { expr: ${GRANT} } }\n`;
+  for (const [text, why] of [
+    [policy(ruleText("")), "does not ask for the grant"],
+    [policy(ruleText(`      condition: { match: { expr: '${MANAGED}' } }\n`)), "once"],
+    [policy(ruleText(grant) + ruleText(grant)), "Either is enough"],
+    [policy(ruleText(grant, "[open, read]")), "several actions"],
+  ] as const) {
+    const [block] = readPage(files(text), catalog).blocks;
+    expect(block && "locked" in block ? block.locked : "", text).toContain(why);
+    expect(() => changeDraft(files(text), set([]), catalog)).toThrow(NotChanged);
+  }
+  const twice = [...files(policy(ruleText(grant))), ...files(policy(ruleText(grant)), "b.yaml")];
+  expect(readPage(twice, catalog).blocks.every((block) => "locked" in block)).toBeTrue();
+  const none = policy(
+    ruleText(`      condition: { match: { none: { of: [{ expr: 'true' }] } } }\n`),
+  );
+  expect(readPage(files(none), catalog)).toEqual({ blocks: [], unread: ["application.yaml"] });
+});
+
+test("P2-3 each way to lay out a file is kept, and removing a rule takes nothing else", () => {
+  const list = `      condition:
+        match:
+          all:
+            of:
+              # The grant.
+              - expr: ${GRANT}
+
+              # Company devices.
+              - expr: ${MANAGED} # since May
+`;
+  const other = ruleText(
+    `      condition: { match: { expr: '"read" in P.attr.actionsHere' } }\n`,
+    "[read]",
+  );
+  const layouts = {
+    block: policy(ruleText(list) + other),
+    "no line break at the end": policy(other + ruleText(list)).trimEnd(),
+    "line breaks of Windows": policy(ruleText(list) + other).replaceAll("\n", "\r\n"),
+    flow: policy(
+      ruleText(
+        `      condition: { match: { all: { of: [{ expr: ${GRANT} }, { expr: '${MANAGED}' }] } } }\n`,
+      ) + other,
+    ),
+    "one expression": policy(
+      ruleText(
+        `      condition:\n        match:\n          expr: ${GRANT.slice(0, -1)} && ${MANAGED}'\n`,
+      ) + other,
+    ),
+    "a text over lines": policy(
+      ruleText(
+        `      condition:\n        match:\n          expr: >-\n            ${GRANT.slice(1, -1)} &&\n            ${MANAGED}\n`,
+      ) + other,
+    ),
+    "a group of one": policy(
+      ruleText(
+        `      condition:\n        match:\n          any:\n            of:\n              - all:\n                  of:\n                    - expr: ${GRANT}\n                    - expr: ${MANAGED}\n`,
+      ) + other,
+    ),
+  };
+  for (const [name, text] of Object.entries(layouts)) {
+    const given = files(text);
+    const at = readPage(given, catalog).blocks.findIndex(({ actions }) => actions[0] === "open");
+    expect(rulesIn(given, at), name).toEqual([{ place: {}, when: [managed] }]);
+    expect(changeDraft(given, set(rulesIn(given, at)), catalog), name).toEqual(given);
+    const [next] = changeDraft(given, set([{ place: {}, when: [managed, password] }]), catalog);
+    expect(rulesIn([next as File], at), name).toEqual([{ place: {}, when: [managed, password] }]);
+    if (text.includes("\r")) expect(next?.text.replaceAll("\r\n", ""), name).not.toContain("\n");
+    if (text.includes("since May")) {
+      expect(next?.text).toContain("# since May");
+      expect(difference(text.trimEnd(), next?.text.trimEnd() ?? "").gone).toEqual([]);
+    }
+    const [without] = changeDraft(
+      given,
+      { type: "remove", file: "application.yaml", index: at },
+      catalog,
+    );
+    expect(without?.text, name).toContain('"read" in P.attr.actionsHere');
+    expect(readPage([without as File], catalog).blocks, name).toHaveLength(1);
+  }
+});
+
+test("P2-3 a new kind gets a file of its own, and its last rule can go", () => {
+  const rules = [{ place: { ...demo, keys: ["staging"] }, when: [managed] }];
+  const more = changeDraft(files(), set(rules, "project", "deploy"), catalog);
+  expect(more[0]).toEqual(files()[0] as File);
+  expect(more[1]?.name).toBe("project.yaml");
+  expect(more[1]?.text).toMatch(/^ {2}rules:\n {4}- actions: \["deploy"\]\n/m);
+  expect(rulesIn(more, 1)).toEqual(rules);
+  const two = changeDraft(more, set([], "project", "read"), catalog);
+  expect(rulesIn(two, 2)).toEqual([]);
+  let left = two;
+  for (const _ of [1, 2])
+    left = changeDraft(left, { type: "remove", file: "project.yaml", index: 0 }, catalog);
+  expect(readPage(left, catalog).blocks).toHaveLength(1);
+  expect(rulesIn(changeDraft(left, set(rules, "project", "deploy"), catalog), 1)).toEqual(rules);
+});
+
+test("P2-3 what can't be written is refused with a reason, and nothing changes", () => {
+  const no = (rules: Rule[], why: string) =>
+    expect(() => changeDraft(files(), set(rules), catalog)).toThrow(why);
+  no([{ place: {}, when: [] }], "needs a condition");
+  no([{ place: {}, when: [{ type: "any", of: [] }] }], "needs a condition");
+  no(
+    [{ place: { applications: { not: false, values: [] } }, when: [managed] }],
+    "Choose an application",
+  );
+  no(
+    [{ place: { applications: { not: false, values: ["a", "b"] }, keys: ["x"] }, when: [managed] }],
+    "one application",
+  );
+  const condition = { selector: "gone.fact", operator: "is" as const, values: ["a"] };
+  no([{ place: {}, when: [{ type: "condition", condition }] }], "Nothing supplies gone.fact");
+  no([{ place: {}, when: [{ type: "source", expression: MANAGED }] }], "only be kept");
+  no(
+    [{ place: { applications: { not: false, values: ['a" || "'] } }, when: [managed] }],
+    "can't be written",
+  );
+});
+
+test("P2-3 and P2-9 a thousand made-up drafts are written and read back, and Cerbos can't mix them up", () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const { rules, pick, below } = makeUp(seed);
+    let draft = files();
+    for (let step = 0; step < 5; step++) {
+      const [kind, action] = pick([
+        ["application", "open"],
+        ["project", "read"],
+        ["project", "deploy"],
+      ] as const);
+      const wanted = below(8) === 0 ? [] : rules(kind);
+      // Throws if it is not read back the same, or if two conditions could be mixed up.
+      const next = changeDraft(draft, set(wanted, kind, action), catalog);
+      expect(changeDraft(next, set(wanted, kind, action), catalog), `seed ${seed}`).toEqual(next);
+      draft = next;
+    }
+    for (const { text } of draft) expect(Bun.YAML.parse(text)).toBeObject();
+  }
+}, 60_000);
+
+test("P2-9 the same conditions in two groupings are written in another order", () => {
+  const two: Node[] = [managed, password];
+  const first = changeDraft(
+    files(policy("    []\n").replace(":\n    []", ": []")),
+    set([{ place: {}, when: two }], "project", "open"),
+    catalog,
+  );
+  const second = changeDraft(
+    first,
+    set([{ place: {}, when: [{ type: "any", of: two }] }]),
+    catalog,
+  );
+  expect(rulesIn(second, 0)).toEqual([{ place: {}, when: [{ type: "any", of: two }] }]);
+  const grantFirst = second.map(
+    ({ text }) => text.indexOf("actionsHere") < text.indexOf("managed"),
+  );
+  expect(grantFirst.toSorted()).toEqual([false, true]);
+});

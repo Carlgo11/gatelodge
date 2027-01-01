@@ -29,7 +29,8 @@ import { portalSignIn, privately } from "./portal/signin.ts";
 import { openWithMethods, readEntries } from "./registry.ts";
 import { systemRuntime } from "./runtime.ts";
 import { selectorsOf } from "./selectors.ts";
-import { checkSources, type SignalSource } from "./signals.ts";
+import { checkSources } from "./signals.ts";
+import { sources } from "./sources.ts";
 import { createApp } from "./web/app.ts";
 import { loadBrands } from "./web/branding.ts";
 
@@ -82,8 +83,6 @@ const issuer = hydraIssuer({
   issuer: config.issuer,
   tls: await workloadTls(config, config.issuerAdmin),
 });
-/** Reviewed sources of further evidence, such as country or device posture. */
-const sources: SignalSource[] = [];
 const policy = { ...decided, sources, timeZone: config.timeZone };
 checkSources(sources);
 const app = createApp({

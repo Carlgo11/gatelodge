@@ -23,7 +23,7 @@ Evidence of a method that a build does not know, or with another `ASSURANCE_VERS
 
 ## Signal sources
 
-A `SignalSource` in `signals.ts` gives policies one more fact. Register it in the list `sources` in `main.ts`, which is empty now.
+A `SignalSource` in `signals.ts` gives policies one more fact. Register it in the list in `sources.ts`, which is empty now.
 
 ```ts
 const country: SignalSource = {
@@ -31,7 +31,7 @@ const country: SignalSource = {
   provider: "The address the edge saw at sign-in",
   maxAgeSeconds: 8 * 60 * 60,
   attributes: {
-    code: { type: "text" },
+    code: { type: "text", name: "Country", values: { SE: "Sweden" }, unknown: ["XX"] },
     network: { type: "text", optional: true },
   },
   read: async ({ principalId, sessionId, clientId, now }) =>
@@ -41,6 +41,7 @@ const country: SignalSource = {
 
 - Names are unique, and `now`, `local` and `signIn` are taken. The service does not start with an incomplete declaration.
 - `provider` says who is the authority for the facts. It is for people who review a policy.
+- `name` and `hint` are what people see, and `values` names the values that are known beforehand. `unknown` lists the values that say nothing, such as a code for an unknown country. Without it, "is not Sweden" would be true for them. All four are optional.
 - The types are `text`, `number`, `boolean` and `texts`. An answer has at most 4096 characters as JSON.
 - `observedAt` is when the fact was seen, not when it was asked for. Older than `maxAgeSeconds` counts as missing.
 - When a fact is missing, undeclared, of another type or too old, the whole answer is left out, and rules that [say what is allowed](AUTHORIZATION.md#policies) deny. This cannot be configured, and there are no default values, because one could let people in.

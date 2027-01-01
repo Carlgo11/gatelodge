@@ -30,10 +30,18 @@ async function readTexts(directory: string): Promise<{ name: string; text: strin
   const texts: { name: string; text: string }[] = [];
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const { name } = entry;
-    if (!entry.isFile() || !/^[a-z]+(_test)?\.yaml$/.test(name))
-      throw new Error(`Unexpected policy file: ${defused(name)}`);
+    if (!entry.isFile()) throw new Error(`Unexpected policy file: ${defused(name)}`);
     const bytes = await Bun.file(join(directory, name)).bytes();
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    texts.push({ name, text });
+  }
+  requirePlain(texts);
+  return texts;
+}
+function requirePlain(texts: readonly { name: string; text: string }[]): void {
+  for (const { name, text } of texts) {
+    if (!/^[a-z]+(_test)?\.yaml$/.test(name))
+      throw new Error(`Unexpected policy file: ${defused(name)}`);
     // They could show a reviewer something else than what is decided.
     // The policy service leaves out a tab, or the space after a backslash, where this parser keeps it.
     // Spaces before a line break inside quotes can still differ. That changes only a text.
@@ -41,9 +49,7 @@ async function readTexts(directory: string): Promise<{ name: string; text: strin
       throw new Error(`${name}: a tab, or a space after a backslash, is not allowed`);
     if (!isPlain(text.replace(/[\r\n]/g, "")))
       throw new Error(`${name}: hidden characters are not allowed`);
-    texts.push({ name, text });
   }
-  return texts;
 }
 const isTest = ({ name }: { name: string }) => name.endsWith("_test.yaml");
 
@@ -143,9 +149,21 @@ export async function packPolicies(
   name: string,
   catalog: PolicyCatalog = [],
 ): Promise<string> {
+  const { revision, files } = packTexts(await readTexts(directory), name, catalog);
+  for (const file of files) await Bun.write(join(directory, file.name), file.text);
+  await expectedPolicies(directory, revision, catalog);
+  return revision;
+}
+/** The same for files that are on no disk. */
+export function packTexts(
+  given: readonly { name: string; text: string }[],
+  name: string,
+  catalog: PolicyCatalog = [],
+): { revision: string; files: { name: string; text: string }[] } {
   if (!/^[A-Za-z]\w{0,59}$/.test(name))
     throw new Error("Give the policies a name of letters, digits and _, such as office_1");
-  const texts = await readTexts(directory);
+  const texts = given.toSorted((a, b) => (a.name < b.name ? -1 : 1));
+  requirePlain(texts);
   const plain = texts.map((file) => ({ ...file, text: withVersion(file, UNPACKED) }));
   const { digest } = inspect(
     plain.filter((file) => !isTest(file)),
@@ -153,10 +171,10 @@ export async function packPolicies(
   );
   const revision = `${name}_${digest}`;
   requireOwnName(revision);
-  for (const file of plain)
-    await Bun.write(join(directory, file.name), withVersion(file, revision));
-  await expectedPolicies(directory, revision, catalog);
-  return revision;
+  return {
+    revision,
+    files: plain.map((file) => ({ ...file, text: withVersion(file, revision) })),
+  };
 }
 const UNPACKED = "unpacked_version";
 /** Changes the version of a policy, or those that a test asks for, and nothing that looks like one. */
