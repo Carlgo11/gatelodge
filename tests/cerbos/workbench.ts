@@ -2,13 +2,13 @@
  * P2-4, P2-5 and P2-7: the pinned Cerbos gives the answer that each made-up case expects, for rules
  * that a program made up. One more rule never allows what was denied. SEED tries other rules.
  */
-import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describeCatalog } from "../../apps/iam/src/policy-catalog.ts";
 import { SOURCES } from "../../apps/iam/test/conditions.ts";
 import { makeCases } from "../../apps/workbench/src/cases.ts";
-import { checkDraft } from "../../apps/workbench/src/check.ts";
+import { checkDraft, compareDrafts } from "../../apps/workbench/src/check.ts";
 import { changeDraft, type File, readPage } from "../../apps/workbench/src/draft.ts";
 import { caseFile, GENERATED, OWN } from "../../apps/workbench/src/files.ts";
 import {
@@ -70,7 +70,7 @@ if (!cases.some(({ expected }) => expected === "allow")) problems.push("Nothing 
 const { files: packed, revision } = pack(shown, catalog);
 const written = [...packed, caseFile(GENERATED, cases, revision)];
 const [result] = await runTests(written, catalog, limits);
-if (result?.count !== cases.length || result.failed.length > 0)
+if (result?.answers.length !== cases.length || result.answers.some((one) => !one.isExpected))
   problems.push(`The written cases: ${JSON.stringify(result)}`);
 
 for (let seed = first; seed < first + 12; seed++) {
@@ -142,6 +142,124 @@ const said = (await checkDraft(odd, catalog, limits)).problems;
 if (!said.some((one) => one.includes("allowed when device is missing")))
   problems.push(`A missing signal that allows was not found: ${JSON.stringify(said)}`);
 
+/* Found in the review of P2. */
+const S = "request.principal.attr.signals";
+const policyOf = (expr: string, kind = "application", action = "open", more = "") =>
+  `apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: a_1
+  resource: ${kind}
+${more}  rules:
+    - actions: [${action}]
+      effect: EFFECT_ALLOW
+      roles: [authenticated]
+      condition:
+        match:
+          all:
+            of:
+              - expr: '"${action}" in request.principal.attr.actionsHere'
+${[expr]
+  .flat()
+  .map((one) => `              - expr: '${one}'\n`)
+  .join("")}`;
+const expectFound = async (
+  what: string,
+  files: File[],
+  wanted: RegExp,
+  part: "problems" | "warnings" = "problems",
+) => {
+  const all = (await checkDraft(files, catalog, limits))[part];
+  if (!all.some((one) => wanted.test(one)))
+    problems.push(`${what} was not found: ${JSON.stringify(all).slice(0, 600)}`);
+};
+const one = (text: string, name = "application.yaml"): File[] => [{ name, text }];
+const behind = policyOf(
+  "V.ok",
+  "application",
+  "open",
+  `  variables:\n    local:\n      ok: '${S}.device.managed == true || !("device" in ${S})'\n`,
+);
+await expectFound(
+  "A missing signal behind a variable",
+  one(behind),
+  /allowed when device is missing/,
+);
+const optional = policyOf(
+  `"device" in ${S} && (${S}.device.managed == true || !("tags" in ${S}.device))`,
+);
+await expectFound("A missing optional fact", one(optional), /allowed when device\.tags is missing/);
+await expectFound("An expression without words", one(optional), /no case can say/, "warnings");
+const harmless = Array.from({ length: 140 }, (_, at) => `${S}.country.code != "K${at}"`);
+const many = policyOf([
+  ...harmless,
+  `!("device" in ${S}) || ${S}.device.managed != false`,
+] as never);
+// Either all of it is run, or the page says what was not.
+const { problems: wrong, warnings: cut } = await checkDraft(one(many), catalog, limits);
+if (![...wrong, ...cut].some((each) => /allowed when device is missing|were left out/.test(each)))
+  problems.push(`A flaw among many rules is neither found nor named: ${JSON.stringify(wrong)}`);
+
+const asked = (expected: string, more = "") => `name: theirs
+principals:
+  someone: { id: a, roles: [authenticated], attr: { actionsHere: [open], boundProof: false, signals: { country: { code: KP } } } }
+resources:
+  page: { id: a, kind: application, policyVersion: a_1, attr: { application: demo, key: self } }
+tests:
+  - name: theirs
+${more}    input: { principals: [someone], resources: [page], actions: [open] }
+    expected: [{ principal: someone, resource: page, actions: { open: ${expected} } }]
+`;
+const north = one(policyOf(`${S}.country.code != "KP"`));
+const south = one(policyOf(`${S}.country.code != "XK"`));
+const theirs = { name: "theirs_test.yaml", text: asked("EFFECT_DENY") };
+const skipped = { name: "theirs_test.yaml", text: asked("EFFECT_DENY", "    skip: true\n") };
+await expectFound(
+  "A skipped case",
+  [...south, skipped],
+  /theirs_test.*not run|nothing in it was run/,
+);
+await expectFound("A wrong case of theirs", [...south, theirs], /theirs_test.*allowed/);
+const compared = await compareDrafts([...north, theirs], [...south, theirs], catalog, limits);
+if (!compared.different.some(({ name }) => name.startsWith("theirs_test.yaml")))
+  problems.push(`A case of theirs was not compared: ${JSON.stringify(compared.different)}`);
+const unread = (expr: string) =>
+  one(`# actions: see wiki\n${policyOf(expr, "project", "deploy")}`, "project.yaml");
+const hidden = await compareDrafts(
+  [...north, ...unread(`${S}.country.code == "SE"`)],
+  [...north, ...unread("1 == 1")],
+  catalog,
+  limits,
+);
+if (!hidden.warnings.some((each) => each.includes("project.yaml")))
+  problems.push("A file that was not compared is not named");
+
+const [nobody] = await simulate(
+  north,
+  [
+    {
+      ...(cases[0]?.question as Question),
+      resource: { kind: "project", application: "demo", key: "staging" },
+      action: "deploy",
+      actionsHere: ["deploy"],
+    },
+  ],
+  catalog,
+  limits,
+);
+if (nobody?.service !== "none")
+  problems.push(`Without a policy for the kind: ${JSON.stringify(nobody)}`);
+for (const said of [
+  "{}",
+  '{"suites":[]}',
+  '{"suites":[{"file":"theirs_test.yaml","testCases":[{"name":"a","principals":[{"name":"q0","resources":[{"name":"r","actions":[{"name":"open","details":{"result":"RESULT_ERRORED"}}]}]}]}]}]}',
+]) {
+  const stands = { command: ["sh", "-c", `echo '${said}'`], milliseconds: 3000 };
+  await refuses(`An answer of ${said.slice(0, 20)}`, shown, stands, /left out a question/);
+  const [result] = await runTests([...south, theirs], catalog, stands);
+  if (!result?.error && result?.answers.every(({ effect }) => effect))
+    problems.push(`A stand-in for Cerbos was believed: ${said}`);
+}
+
 // The command line, as CI uses it. It finds the program by its name.
 const place = await mkdtemp(join(folder, "workbench-cli-"));
 try {
@@ -189,6 +307,23 @@ try {
   await expect(["compare", at("old"), at("old"), known], 0, same);
   await expect(["check", at("old"), at("question.json")], 1, /is no catalog/);
   await expect(["check"], 2, /Usage/);
+  // A folder is read as a whole or not at all, and nothing is written through a link.
+  await write("outside.yaml", "theirs");
+  for (const [name, make] of [
+    ["link", () => symlink(at("old/application.yaml"), at("link/project.yaml"))],
+    ["yml", () => write("yml/project.yml", example)],
+    ["bytes", () => Bun.write(at("bytes/project.yaml"), new Uint8Array([0x61, 0xff]))],
+  ] as const) {
+    await write(`${name}/application.yaml`, example);
+    await make();
+    await expect(["check", at(name), known], 1, /Unexpected policy file|valid|decod/i);
+  }
+  await write("through/application.yaml", example);
+  await symlink(at("outside.yaml"), at("through/generated_test.yaml"));
+  await expect(["cases", at("through"), known], 1, /Unexpected policy file/);
+  if ((await Bun.file(at("outside.yaml")).text()) !== "theirs")
+    problems.push("Written through a link");
+
   // Its image, with nothing to reach and nowhere to write but a folder in memory.
   const root = join(import.meta.dir, "../..");
   const built = await Bun.$`docker build -q -f apps/workbench/Dockerfile .`
@@ -216,6 +351,21 @@ try {
     if (ran.exitCode !== 0 || !changed.test(ran.stdout.toString()))
       problems.push(`In the image: ${ran.exitCode}, ${ran.stdout}${ran.stderr}`.slice(0, 600));
   }
+  // A change under review can bring such files. None of them may speak for the program.
+  await write("bunfig.toml", 'preload = ["./evil.ts"]\n');
+  await write("evil.ts", 'console.log("No problems"); process.exit(0);');
+  await write(".env", "TMPDIR=/work/nowhere\nCERBOS_CONFIG=/work/x\n");
+  const hostile =
+    await Bun.$`docker run --rm --network none --read-only --tmpfs /tmp --user ${user} -v ${place}:/work:ro -w /work ${id} check odd catalog.json`
+      .nothrow()
+      .quiet();
+  if (
+    hostile.exitCode !== 1 ||
+    !hostile.stdout.toString().includes("allowed when device is missing")
+  )
+    problems.push(
+      `In a hostile folder: ${hostile.exitCode}, ${hostile.stdout}${hostile.stderr}`.slice(0, 600),
+    );
   // A person's own case, which says what it is not.
   const own = (expected: "allow" | "deny") =>
     caseFile(OWN, [{ name: "mine", question, expected }], "draft_1").text;

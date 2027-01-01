@@ -182,7 +182,8 @@ function mentioned(expression: string, selectors: readonly Selector[]): Conditio
     if (
       !fact ||
       ["signIn", "local"].includes(source) ||
-      !new RegExp(`\\b${source}\\b`).test(expression)
+      // What a variable stands for can be in another file, so it could be about anything.
+      (!/\b(?:V|variables)\b/.test(expression) && !new RegExp(`\\b${source}\\b`).test(expression))
     )
       return [];
     const [known = "something"] = Object.keys(values);
@@ -200,8 +201,20 @@ const conditionsIn = (nodes: readonly Node[], selectors: readonly Selector[]): C
         : conditionsIn(node.of, selectors),
   );
 
+const sourcesIn = (nodes: readonly Node[]): string[] =>
+  nodes.flatMap((node) =>
+    node.type === "source"
+      ? [node.expression]
+      : node.type === "condition"
+        ? []
+        : sourcesIn(node.of),
+  );
+
 /** Facts with which everything holds, for each way through the alternatives as far as it goes. */
-function solutions(nodes: readonly Node[], selectors: readonly Selector[]): Facts[] {
+function solutions(
+  nodes: readonly Node[],
+  selectors: readonly Selector[],
+): { found: Facts[]; isCut: boolean } {
   const ways: Condition[][] = [];
   const walk = (left: readonly Node[], found: Condition[]): void => {
     if (ways.length >= 200) return;
@@ -214,9 +227,13 @@ function solutions(nodes: readonly Node[], selectors: readonly Selector[]): Fact
     else for (const one of next.of) walk([one, ...rest], found);
   };
   walk(nodes, []);
+  let isCut = false;
   const found = new Map<string, Facts>();
   for (const way of ways) {
-    if (found.size >= MAX_SOLUTIONS) break;
+    if (found.size >= MAX_SOLUTIONS) {
+      isCut = true;
+      break;
+    }
     let facts: Facts = { ...USUAL };
     const open = way.filter(
       (condition) => !holds(condition, facts, unknownOf(condition, selectors)),
@@ -263,7 +280,7 @@ function solutions(nodes: readonly Node[], selectors: readonly Selector[]): Fact
     }
     if (fits(nodes, facts, selectors) !== false) found.set(JSON.stringify(facts), facts);
   }
-  return [...found.values()];
+  return { found: [...found.values()], isCut: isCut || ways.length >= 200 };
 }
 
 /** Everything of a kind in an installation. The portal is an application too. */
@@ -301,7 +318,7 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
     const [action = ""] = actions;
     const about = `${kind} ${actions.join(", ")}`;
     if (!("rules" in block)) {
-      left.push(`${about}: this rule can only be read`);
+      left.push(`${about}: no case, because this rule can only be read`);
       continue;
     }
     // One place for each set of rules is enough, because nothing else depends on the place.
@@ -313,10 +330,16 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
       seen.add(same);
       const nodes = rules.flatMap(({ when }) => when);
       const where = `${action} ${place.application}${kind === "application" ? "" : ` ${place.key}`}`;
-      const found = solutions(nodes, selectors);
+      const { found, isCut } = solutions(nodes, selectors);
+      if (isCut)
+        left.push(
+          `${where}: not every way through its alternatives was tried, because there are too many`,
+        );
+      for (const expression of sourcesIn(nodes))
+        left.push(`${where}: no case can say whether this is right: ${expression.slice(0, 200)}`);
       const [good] = found;
       if (!good) {
-        left.push(`${where}: no request was found that it allows`);
+        left.push(`${where}: no case, because no request was found that it allows`);
         continue;
       }
       const known = new Set<string>();
@@ -339,6 +362,7 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
       });
     }
   }
-  if (cases.length > MAX_CASES) left.push(`${cases.length - MAX_CASES} more cases than can be run`);
+  const over = Math.max(0, cases.length - MAX_CASES) + Math.max(0, unsure.length - MAX_CASES);
+  if (over > 0) left.push(`${over} cases were left out, because there are more than can be run`);
   return { cases: cases.slice(0, MAX_CASES), unsure: unsure.slice(0, MAX_CASES), left };
 }

@@ -94,7 +94,10 @@ export const isQuotable = (value: unknown): value is string =>
 const isUnique = (values: readonly Value[]) => new Set(values).size === values.length;
 
 /** Why this can't be written, or null. */
-export function problemWith({ kind }: Pick<Selector, "kind">, condition: Condition): string | null {
+export function problemWith(
+  { kind, unknown = [] }: Pick<Selector, "kind" | "unknown">,
+  condition: Condition,
+): string | null {
   const { operator, values } = condition;
   if (!(OPERATORS[kind] as readonly string[]).includes(operator))
     return "This comparison does not fit";
@@ -106,6 +109,11 @@ export function problemWith({ kind }: Pick<Selector, "kind">, condition: Conditi
   if (!isMany && values.length !== count) return count === 2 ? "Give two values" : "Give one value";
   if (isMany && (values.length === 0 || values.length > 300)) return "Give 1 to 300 values";
   if (!isUnique(values)) return "A value is there twice";
+  // Every exclusion refuses these. Alone they are what "known" means.
+  const silent = unknown.filter((value) => values.includes(value));
+  if (["isNot", "noneOf"].includes(operator) && silent.length > 0)
+    if (silent.length < unknown.length || values.length > silent.length)
+      return `${silent[0]} says nothing, so it is refused anyway. Leave it out`;
   switch (kind) {
     case "text":
     case "texts":
@@ -280,7 +288,9 @@ function readTime(text: string): Condition | null {
     /^(@\S+ \S+ \d+|\( [^()]* \)) (&&|\|\|) (@\S+ \S+ \d+|\( [^()]* \))$/.exec(text) ?? [];
   const [start, end] = [span(left), span(right)];
   if (!start || !end || start[1] !== DAY || end[0] !== 0) return null;
-  const isOverNight = start[0] >= end[1];
+  // Always or never true.
+  if (start[0] === end[1]) return null;
+  const isOverNight = start[0] > end[1];
   return isOverNight === (operator === "||") ? between(start[0], end[1]) : null;
 }
 
@@ -357,7 +367,12 @@ export function readCondition(text: string, selectors: readonly Selector[]): Con
     ["containsAny", shapes.has, " || "],
     ["containsAll", shapes.has, " && "],
   ] as const) {
-    const parts = text.split(joined).map((part) => shape.exec(part));
+    // Not at one inside a text.
+    const parts = (text.match(/"[^"]*"|[^"]/g) ?? [])
+      .map((part) => (part.startsWith('"') ? part : part === joined[1] ? "\0" : part))
+      .join("")
+      .split(" \0\0 ")
+      .map((part) => shape.exec(part));
     const [, , id = ""] = parts[0] ?? [];
     if (parts.every((part) => part?.[2] === id))
       return ofSource(

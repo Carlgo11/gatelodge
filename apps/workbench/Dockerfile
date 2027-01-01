@@ -18,5 +18,7 @@ COPY --from=cerbos /cerbos /usr/local/bin/cerbos
 COPY LICENSE ./
 COPY apps/iam/src apps/iam/src
 COPY apps/workbench/src apps/workbench/src
+# Otherwise Bun would take settings, and programs to run first, from the folder it is started in.
+RUN ["bun", "-e", "await Bun.write('/app/bunfig.toml', '')"]
 USER 65532:65532
-ENTRYPOINT ["bun", "/app/apps/workbench/src/main.ts"]
+ENTRYPOINT ["bun", "--no-env-file", "--config=/app/bunfig.toml", "/app/apps/workbench/src/main.ts"]

@@ -1,21 +1,13 @@
 // The policy workspace for a terminal and for CI, and "serve" for its page.
-import { readdir } from "node:fs/promises";
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { defused } from "../../iam/src/plain.ts";
 import { type Catalog, parseCatalog } from "../../iam/src/policy-catalog.ts";
+import { readTexts } from "../../iam/src/policy-package.ts";
 import { checkDraft, compareDrafts, WORDS, withCases } from "./check.ts";
-import type { File } from "./draft.ts";
 import { GENERATED, question } from "./files.ts";
 import { simulate } from "./simulate.ts";
 
-async function folder(path: string): Promise<File[]> {
-  const entries = await readdir(path, { withFileTypes: true });
-  return Promise.all(
-    entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".yaml"))
-      .map(async ({ name }) => ({ name, text: await Bun.file(join(path, name)).text() })),
-  );
-}
 async function catalogAt(path: string): Promise<Catalog> {
   const text = await Bun.file(path).text();
   try {
@@ -33,8 +25,8 @@ const commands: {
   {
     usage: "check FOLDER CATALOG",
     run: async ([path = "", catalog = ""]) => {
-      const { problems, warnings, ran } = await checkDraft(
-        await folder(path),
+      const { problems, warnings, ran, unsure } = await checkDraft(
+        await readTexts(path),
         await catalogAt(catalog),
       );
       return {
@@ -42,6 +34,11 @@ const commands: {
         lines: [
           ...warnings.map((one) => `Warning: ${one}`),
           ...problems.map((one) => `Wrong: ${one}`),
+          ...(unsure > 0
+            ? [
+                `${unsure} more were run only to look for missing signals. Nobody here can say what they should give`,
+              ]
+            : []),
           `${ran.made} made cases and ${ran.own} of your own were run. ${OTHERS}`,
         ],
       };
@@ -50,11 +47,14 @@ const commands: {
   {
     usage: "cases FOLDER CATALOG",
     run: async ([path = "", catalog = ""]) => {
-      const made = withCases(await folder(path), await catalogAt(catalog)).find(
+      const made = withCases(await readTexts(path), await catalogAt(catalog)).find(
         ({ name }) => name === GENERATED,
       );
       if (!made) throw new Error("No case can be made from these rules");
-      await Bun.write(join(path, GENERATED), made.text);
+      // Renamed into place, so that nothing is written through a link.
+      const fresh = join(path, `.${GENERATED}.${crypto.randomUUID()}`);
+      await Bun.write(fresh, made.text);
+      await rename(fresh, join(path, GENERATED));
       return { lines: [`${GENERATED} is written. Pack the folder again`] };
     },
   },
@@ -68,7 +68,7 @@ const commands: {
       );
       if (!asked.success) throw new Error(`${file} is no question as IAM asks it`);
       const [answer] = await simulate(
-        await folder(path),
+        await readTexts(path),
         [asked.data as never],
         await catalogAt(catalog),
       );
@@ -81,14 +81,14 @@ const commands: {
   {
     usage: "compare OLD NEW CATALOG",
     run: async ([old = "", now = "", catalog = ""]) => {
-      const { different, ran, left } = await compareDrafts(
-        await folder(old),
-        await folder(now),
+      const { different, ran, warnings } = await compareDrafts(
+        await readTexts(old),
+        await readTexts(now),
         await catalogAt(catalog),
       );
       return {
         lines: [
-          ...left.map((one) => `Warning: no cases for ${one}`),
+          ...warnings.map((one) => `Warning: ${one}`),
           ...different.map(
             ({ name, before, after }) => `${name}: ${WORDS[before]}, now ${WORDS[after]}`,
           ),

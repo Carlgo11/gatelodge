@@ -36,10 +36,14 @@ interface Page {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const status = byId("status");
 const dialog = byId<HTMLDialogElement>("dialog");
-const WORDS: Record<Step, string> = {
+const EXPECTED: Record<Step, string> = {
   allow: "Allowed",
   step_up: "Asks for the passkey",
   deny: "Denied",
+};
+const WORDS: Record<Answer["service"], string> = {
+  ...EXPECTED,
+  none: "No answer, so it is refused",
 };
 
 let token = document.querySelector<HTMLMetaElement>('meta[name="csrf"]')?.content ?? "";
@@ -452,7 +456,9 @@ function showTry() {
         answer.replaceChildren(
           el("p", {}, "Cerbos: ", el("strong", {}, WORDS[cerbos])),
           el("p", {}, "Login service: ", el("strong", {}, WORDS[service])),
-          button("Keep as a test case", "link", () => keep(question, service)),
+          button("Keep as a test case", "link", () =>
+            keep(question, service === "none" ? "deny" : service),
+          ),
         );
       }, answer),
     ),
@@ -516,7 +522,7 @@ const setCases = async (cases: OwnCase[]) =>
 function keep(question: OwnCase["question"], service: Step) {
   const name = el("input", { required: true, maxlength: "200", autocomplete: "off" });
   let expected = service;
-  const choices = (Object.entries(WORDS) as [Step, string][]).map(
+  const choices = (Object.entries(EXPECTED) as [Step, string][]).map(
     ([value, text]) => [value, text] as const,
   );
   open(
@@ -583,7 +589,7 @@ const some = (names: readonly string[], look: string) =>
         el("ul", { class: look }, ...names.slice(0, 100).map((one) => el("li", {}, one))),
         ...(names.length > 100 ? [el("p", {}, `And ${names.length - 100} more`)] : []),
       ];
-const checked = ({ problems, warnings, ran }: Checked): HTMLElement[] => [
+const checked = ({ problems, warnings, ran, unsure }: Checked): HTMLElement[] => [
   el(
     "p",
     {},
@@ -594,6 +600,15 @@ const checked = ({ problems, warnings, ran }: Checked): HTMLElement[] => [
     ),
     `. ${ran.made} made cases and ${ran.own} of your own. Other requests may be decided differently.`,
   ),
+  ...(unsure > 0
+    ? [
+        el(
+          "p",
+          {},
+          `${unsure} more were run only to look for missing signals. Nobody here can say what they should give.`,
+        ),
+      ]
+    : []),
   ...some(problems, "wrong"),
   ...some(warnings, "warnings"),
 ];
@@ -633,7 +648,7 @@ onFiles("files", async (chosen) => {
   );
 });
 onFiles("others", async (chosen) => {
-  const { different, ran, left } = await ask<Compared>("/api/compare", {
+  const { different, ran, warnings } = await ask<Compared>("/api/compare", {
     before: chosen,
     after: files,
   });
@@ -652,10 +667,7 @@ onFiles("others", async (chosen) => {
       ),
       "different",
     ),
-    ...some(
-      left.map((one) => `No cases for ${one}`),
-      "warnings",
-    ),
+    ...some(warnings, "warnings"),
   ]);
 });
 function save(name: string, given: readonly File[]) {

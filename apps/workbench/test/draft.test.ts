@@ -238,3 +238,92 @@ test("P2-9 the same conditions in two groupings are written in another order", (
   );
   expect(grantFirst.toSorted()).toEqual([false, true]);
 });
+
+/* Found in the review of P2. */
+const shownAs = (text: string) => changeDraft(files(text), set(rulesIn(files(text))), catalog);
+const change = (text: string, edit: (rules: Rule[]) => void) => {
+  const rules = rulesIn(files(text));
+  edit(rules);
+  return changeDraft(files(text), set(rules), catalog)[0]?.text ?? "";
+};
+const S = "request.principal.attr.signals";
+
+test("P2-3 the last rule goes without what stands above it, and the file stays readable", () => {
+  const text = policy(
+    `    # Agreed in May.\n${ruleText(`      condition: { match: { expr: ${GRANT} } }\n`)}`,
+  );
+  const [next] = changeDraft(
+    files(text),
+    { type: "remove", file: "application.yaml", index: 0 },
+    catalog,
+  );
+  expect(next?.text).toContain("  rules: []\n    # Agreed in May.");
+  expect(readPage([next as File], catalog)).toEqual({ blocks: [], unread: [] });
+  // And it can be filled again.
+  expect(rulesIn(changeDraft([next as File], set([]), catalog))).toEqual([]);
+});
+
+test("P2-3 a file that can't be read is not changed, and gets no second one beside it", () => {
+  const anchored = policy(
+    ruleText(`      condition: { match: { expr: ${GRANT} } }\n`).replace(
+      "- actions",
+      "- &a\n      actions",
+    ) + "    - *a\n",
+  );
+  expect(readPage(files(anchored), catalog).unread).toHaveLength(1);
+  expect(() =>
+    changeDraft(files(anchored), { type: "remove", file: "application.yaml", index: 0 }, catalog),
+  ).toThrow(NotChanged);
+  expect(() => changeDraft(files(anchored), set([], "project", "read"), catalog)).toThrow(
+    "application.yaml",
+  );
+});
+
+test("P2-3 a changed value keeps the comments at its condition", () => {
+  const text = policy(
+    ruleText(
+      `      condition:\n        match:\n          all:\n            of:\n              - expr: ${GRANT}\n              # Agreed with the others.\n              - expr: '${S}.country.code == "SE"' # since May\n`,
+    ),
+  );
+  const next = change(text, ([rule]) => {
+    ((rule as Rule).when[0] as Extract<Node, { type: "condition" }>).condition.values = ["NO"];
+  });
+  expect(next).toContain(
+    `# Agreed with the others.\n              - expr: '${S}.country.code == "NO"' # since May`,
+  );
+});
+
+test("P2-3 what would lose a comment elsewhere is refused", () => {
+  const grant = `{ actions: [open], effect: EFFECT_ALLOW, roles: [authenticated], condition: { match: { expr: ${GRANT} } } }`;
+  const flow = policy("").replace("rules:\n", `rules: [\n    # Everyone.\n    ${grant}\n  ]\n`);
+  expect(shownAs(flow)[0]?.text).toBe(flow);
+  expect(() => change(flow, (rules) => rules.push({ place: {}, when: [managed] }))).not.toThrow();
+  expect(() => changeDraft(files(flow), set([], "application", "close"), catalog)).toThrow(
+    "comment",
+  );
+  const inner = policy(
+    ruleText(
+      `      condition:\n        match: {\n          # Only these.\n          expr: ${GRANT} }\n`,
+    ),
+  );
+  expect(() => change(inner, (rules) => rules.push({ place: {}, when: [managed] }))).toThrow(
+    "comment",
+  );
+});
+
+test("P2-2 every condition that can be written is read back", () => {
+  const write = (operator: string, values: string[], selector = "device.tags") =>
+    change(example, ([rule]) =>
+      rule?.when.push({
+        type: "condition",
+        condition: { selector, operator: operator as never, values },
+      }),
+    );
+  for (const [operator, values] of [
+    ["containsAny", ["a || b"]],
+    ["containsNone", ["a && b", "c"]],
+    ["containsAll", ["a && b", "c || d"]],
+  ] as const)
+    expect(write(operator, [...values])).toContain(values[0]);
+  expect(() => write("noneOf", ["XX", "SE"], "country.code")).toThrow("XX");
+});

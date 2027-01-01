@@ -25,7 +25,8 @@ const RELEASED: ReadonlySet<string> = new Set([
 ]);
 const OURS = /^(r\d+|recovery)(_|$)/i;
 
-async function readTexts(directory: string): Promise<{ name: string; text: string }[]> {
+/** Refuses whatever is not a policy file, so that none is left out without a word. */
+export async function readTexts(directory: string): Promise<{ name: string; text: string }[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const texts: { name: string; text: string }[] = [];
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {

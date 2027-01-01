@@ -16,7 +16,8 @@ export type Question = PolicyInput;
 /** What Cerbos says, and what the login service does then. */
 export interface Answer {
   cerbos: "allow" | "deny";
-  service: Step;
+  /** "none" if no policy is about the kind. The login service then has no answer and refuses. */
+  service: Step | "none";
 }
 /** Cerbos gave no decision, and why. It is never shown as a denial. */
 export class NoAnswer extends Error {}
@@ -33,9 +34,24 @@ const MAX_OUTPUT = 32 * 1024 * 1024;
 const ENVIRONMENT = { PATH: process.env.PATH ?? "", CERBOS_NO_TELEMETRY: "1" };
 
 const details = z.object({
+  result: z.string(),
   success: z.object({ effect: z.string() }).optional(),
   failure: z.object({ actual: z.string() }).optional(),
 });
+/** Only what Cerbos really decided. A case that was skipped, or that failed otherwise, is none. */
+const effectOf = ({
+  result,
+  success,
+  failure,
+}: z.infer<typeof details>): Answer["cerbos"] | null => {
+  const effect =
+    result === "RESULT_PASSED"
+      ? success?.effect
+      : result === "RESULT_FAILED"
+        ? failure?.actual
+        : "";
+  return effect === "EFFECT_ALLOW" ? "allow" : effect === "EFFECT_DENY" ? "deny" : null;
+};
 const report = z.object({
   compileErrors: z
     .object({
@@ -99,7 +115,11 @@ async function run(files: readonly File[], { command, milliseconds }: Limits): P
     if (program.signalCode)
       throw new NoAnswer("Cerbos took too long or said too much, and was stopped");
     try {
-      return report.parse(JSON.parse(out));
+      // 3 is for files that it refuses, and 4 for other decisions than expected.
+      if (![0, 3, 4].includes(program.exitCode ?? -1)) throw new Error();
+      const found = report.parse(JSON.parse(out));
+      if (program.exitCode === 3 && !found.compileErrors) throw new Error();
+      return found;
     } catch {
       throw new NoAnswer(`Cerbos gave no answer. ${defused(error.slice(0, 300).trim())}`);
     }
@@ -128,6 +148,9 @@ const principal = ({ actionsHere, boundProof, signals }: Question) => ({
   roles: ["authenticated"],
   attr: { actionsHere, boundProof, signals },
 });
+interface Policy {
+  resourcePolicy?: { resource: string };
+}
 /** Each question and, as in the login service, the same with a new passkey check. */
 export async function simulate(
   files: readonly File[],
@@ -145,6 +168,9 @@ export async function simulate(
     requireCompiled(await run(packed, limits));
     return [];
   }
+  const kinds = new Set(
+    packed.map(({ text }) => (Bun.YAML.parse(text) as Policy).resourcePolicy?.resource),
+  );
   const asked = questions.flatMap((question, at) => {
     const better = betterEvidence(question.resource.kind, question.signals);
     return [
@@ -190,10 +216,9 @@ export async function simulate(
     if (error) throw new NoAnswer(`Cerbos could not ask: ${defused(error)}`);
     for (const { principals } of testCases)
       for (const { name, resources } of principals) {
-        const { success, failure } = resources[0]?.actions[0]?.details ?? {};
-        const effect = failure?.actual ?? success?.effect;
-        if (effect === "EFFECT_ALLOW" || effect === "EFFECT_DENY")
-          effects.set(name, effect === "EFFECT_ALLOW" ? "allow" : "deny");
+        const given = resources[0]?.actions[0]?.details;
+        const effect = given && effectOf(given);
+        if (effect) effects.set(name, effect);
       }
   }
   return questions.map((question, at) => {
@@ -203,20 +228,23 @@ export async function simulate(
     // Without a grant the service refuses before it asks anyone.
     const service = !isEligible
       ? "deny"
-      : plain === "allow"
-        ? "allow"
-        : effects.get(`b${at}`) === "allow"
-          ? "step_up"
-          : "deny";
+      : !kinds.has(question.resource.kind)
+        ? "none"
+        : plain === "allow"
+          ? "allow"
+          : effects.get(`b${at}`) === "allow"
+            ? "step_up"
+            : "deny";
     return { cerbos: plain, service };
   });
 }
 
 export interface TestResult {
   file: string;
-  count: number;
-  /** What was asked, and what Cerbos said instead. */
-  failed: string[];
+  /** What was asked and what Cerbos said. Null if it did not decide, such as for a skipped case. */
+  answers: { what: string; effect: "allow" | "deny" | null; isExpected: boolean }[];
+  /** Why none of it could be run. */
+  error?: string;
 }
 /** Runs the test files of the draft as they are. */
 export async function runTests(
@@ -226,21 +254,26 @@ export async function runTests(
 ): Promise<TestResult[]> {
   const found = await run(pack(files, catalog).files, limits);
   requireCompiled(found);
-  return found.suites.map(({ file, error, testCases }) => {
-    if (error) return { file, count: 0, failed: [defused(error)] };
-    const answers = testCases.flatMap(({ name, principals }) =>
-      principals.flatMap((one) =>
-        one.resources.flatMap((resource) =>
-          resource.actions.map((action) => ({
-            what: defused(`${name}: ${one.name}, ${resource.name}, ${action.name}`),
-            actual: action.details.failure?.actual,
-          })),
+  // Each file that was sent has to come back with something.
+  return files.filter(isTest).map(({ name: file }) => {
+    const suites = found.suites.filter((one) => one.file === file);
+    const error = suites.find((one) => one.error)?.error;
+    const answers = suites.flatMap(({ testCases }) =>
+      testCases.flatMap(({ name, principals }) =>
+        principals.flatMap((one) =>
+          one.resources.flatMap((resource) =>
+            resource.actions.map((action) => ({
+              what: defused(`${name}: ${one.name}, ${resource.name}, ${action.name}`),
+              effect: effectOf(action.details),
+              isExpected: action.details.result === "RESULT_PASSED",
+            })),
+          ),
         ),
       ),
     );
-    const failed = answers.flatMap(({ what, actual }) =>
-      actual ? [`${what}: ${actual === "EFFECT_ALLOW" ? "allowed" : "denied"}`] : [],
-    );
-    return { file, count: answers.length, failed };
+    if (error) return { file, answers, error: defused(error) };
+    return answers.length > 0
+      ? { file, answers }
+      : { file, answers, error: "nothing in it was run" };
   });
 }

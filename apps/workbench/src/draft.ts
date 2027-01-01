@@ -72,6 +72,7 @@ export type Change =
   | { type: "remove"; file: string; index: number };
 /** What a change would lead to cannot be written, or says something else. The draft stays. */
 export class NotChanged extends Error {}
+const BY_HAND = "can't be read here. Change it in a text editor";
 
 const sorted = (rules: readonly Rule[]) => {
   const plain = (value: unknown): string =>
@@ -120,13 +121,16 @@ export function changeDraft(files: readonly File[], change: Change, catalog: Cat
   if (change.type === "remove") {
     const file = files.find(({ name }) => name === change.file);
     if (!file) throw new NotChanged("There is no such file");
+    if (before.unread.includes(file.name)) throw new NotChanged(`${file.name} ${BY_HAND}`);
     const text = written(() => removeRule(file.text, change.index));
     const next = files.map((one) => (one === file ? { ...file, text } : one));
     const rest = before.blocks.filter(
       (block) => block.file === change.file && block.index !== change.index,
     );
-    const left = readPage(next, catalog).blocks.filter((block) => block.file === change.file);
+    const after = readPage(next, catalog);
+    const left = after.blocks.filter((block) => block.file === change.file);
     if (
+      !Bun.deepEquals(after.unread, before.unread) ||
       left.length !== rest.length ||
       rest.some(({ actions }, i) => !Bun.deepEquals(actions, left[i]?.actions))
     )
@@ -140,6 +144,9 @@ export function changeDraft(files: readonly File[], change: Change, catalog: Cat
   if (block && "locked" in block) throw new NotChanged(block.locked);
   requireKept(rules, block);
   const known = files.find(({ name }) => name === block?.file) ?? fileOf(kind, files, catalog);
+  // It may be about the same kind, and two files about one can't work.
+  const odd = files.find((one) => !isTest(one) && !explainPolicy(one.text, catalog.selectors));
+  if (!known && odd) throw new NotChanged(`${odd.name} ${BY_HAND}`);
   const file = known ?? {
     name: nameFor(kind, files),
     text: newPolicy(kind, versionOf(files, catalog)),

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { explainMatch } from "../src/explain.ts";
 import { tokensOf } from "../src/expression.ts";
 import {
   type Condition,
@@ -102,4 +103,15 @@ test("P2-2 what has no one meaning is refused before it is written", () => {
   no("local.weekday", "oneOf", 8);
   no("signIn.age", "within", "5 minutes");
   no("boundProof", "is", false);
+});
+
+const S = "request.principal.attr.signals";
+test("P2-2 a time that is always or never true gets no words", () => {
+  for (const hour of [
+    `${S}.local.hour >= 5 || ${S}.local.hour < 5`,
+    `${S}.local.hour >= 5 && ${S}.local.hour < 5`,
+  ])
+    expect(JSON.stringify(explainMatch({ expr: hour }, { local: {}, selectors }))).not.toContain(
+      "From",
+    );
 });

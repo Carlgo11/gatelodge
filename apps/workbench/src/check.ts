@@ -1,5 +1,5 @@
 import type { Catalog } from "../../iam/src/policy-catalog.ts";
-import type { Step } from "../../iam/src/policy-step.ts";
+import type { Selector } from "../../iam/src/selectors.ts";
 import { type Case, type MadeCases, makeCases, placesOf } from "./cases.ts";
 import { type File, isTest, type Page, readPage } from "./draft.ts";
 import { caseFile, GENERATED, OWN, type OwnCase, readCases } from "./files.ts";
@@ -23,17 +23,32 @@ export interface Checked {
   warnings: string[];
   /** How many cases Cerbos decided, and how many of those were written by people. */
   ran: { made: number; own: number };
+  /** Cases that nobody here can say the right answer for. Only missing signals were looked for. */
+  unsure: number;
 }
 
 const BUILT_IN = ["now", "local", "signIn"];
-/** The same without one source of signals, for each of them. */
-function without(question: Question): { source: string; question: Question }[] {
-  return Object.keys(question.signals)
+/** The same without one source of signals or one optional fact, for each of them. */
+function without(
+  question: Question,
+  selectors: readonly Selector[],
+): { source: string; question: Question }[] {
+  const facts = selectors.flatMap(({ id, optional }) => {
+    const [source = "", fact = ""] = id.split(".");
+    const { [fact]: value, ...rest } = (question.signals[source] ?? {}) as Record<string, string>;
+    // IAM leaves out a source as a whole if a fact is missing that is not optional.
+    if (!optional || value === undefined) return [];
+    return [
+      { source: id, question: { ...question, signals: { ...question.signals, [source]: rest } } },
+    ];
+  });
+  const sources = Object.keys(question.signals)
     .filter((source) => !BUILT_IN.includes(source))
     .map((source) => {
       const { [source]: _, ...signals } = question.signals;
       return { source, question: { ...question, signals: signals as Question["signals"] } };
     });
+  return [...sources, ...facts];
 }
 interface Cases {
   made: MadeCases;
@@ -62,6 +77,18 @@ export function withCases(files: readonly File[], catalog: Catalog): File[] {
 }
 
 const LOCKED_BESIDE = "can only be read here, and may allow more than the rules on the page";
+/** What the made-up cases say nothing about. */
+const blindSpots = (page: Page, { left }: MadeCases): string[] => [
+  ...page.unread.map((name) => `${name} can only be read here, and no case was made for it`),
+  ...page.blocks.flatMap((block) =>
+    "locked" in block
+      ? [
+          `${block.file}, ${block.kind} ${block.actions.join(", ")}: ${LOCKED_BESIDE}. ${block.locked}`,
+        ]
+      : [],
+  ),
+  ...left,
+];
 export async function checkDraft(
   files: readonly File[],
   catalog: Catalog,
@@ -72,30 +99,28 @@ export async function checkDraft(
   const page = readPage(files, catalog);
   const { made, own, other } = casesOf(files, page, catalog);
   const ran = { made: 0, own: 0 };
-  for (const name of page.unread) warnings.push(`${name} can only be read here`);
-  for (const block of page.blocks)
-    if ("locked" in block)
-      warnings.push(
-        `${block.file}, ${block.kind} ${block.actions.join(", ")}: ${LOCKED_BESIDE}. ${block.locked}`,
-      );
-  warnings.push(...made.left.map((one) => `No cases for ${one}`), ...uncovered(page, catalog));
+  let unsure = 0;
+  warnings.push(...blindSpots(page, made), ...uncovered(page, catalog));
   try {
     pack(files, catalog);
   } catch (error) {
-    return { problems: [(error as Error).message], warnings, ran };
+    return { problems: [(error as Error).message], warnings, ran, unsure: 0 };
   }
   const all: (Case | OwnCase)[] = [...made.cases, ...own];
   const fewer = [...all, ...made.unsure].flatMap(({ name, question }, at) =>
-    without(question).map((one) => ({ ...one, name, at })),
+    without(question, catalog.selectors).map((one) => ({ ...one, name, at })),
   );
   try {
-    for (const { file, count, failed } of await runTests(
+    for (const { file, answers, error } of await runTests(
       files.filter(({ name, text }) => name !== GENERATED && !(isTest({ name }) && text === "")),
       catalog,
       limits,
     )) {
-      if (other.includes(file)) ran.own += count;
-      problems.push(...failed.map((one) => `${file}, ${one}`));
+      if (error) problems.push(`${file}: ${error}`);
+      if (other.includes(file)) ran.own += answers.filter(({ effect }) => effect).length;
+      for (const { what, effect, isExpected } of answers)
+        if (!effect) problems.push(`${file}, ${what}: was not run`);
+        else if (!isExpected) problems.push(`${file}, ${what}: ${WORDS[effect]}`);
     }
     const answers = await simulateMany(
       [...all, ...made.unsure, ...fewer].map(({ question }) => question),
@@ -106,13 +131,14 @@ export async function checkDraft(
     all.forEach(({ name, expected }, at) => {
       const isOwn = at >= made.cases.length;
       const answer = answers[at] as Answer;
-      const got: Step = isOwn ? answer.service : answer.cerbos;
+      const got = isOwn ? answer.service : answer.cerbos;
       // Cerbos ran the own ones too, but knows nothing of being asked again.
       if (got === expected || (isOwn && problems.some((one) => one.includes(`: ${name}, `))))
         return;
       problems.push(`${name}: ${WORDS[got]}, and not ${WORDS[expected]}`);
     });
-    ran.made = made.cases.length + made.unsure.length;
+    ran.made = made.cases.length;
+    unsure = made.unsure.length;
     ran.own += own.length;
     fewer.forEach(({ source, name, at }, i) => {
       const [before, after] = [
@@ -126,9 +152,10 @@ export async function checkDraft(
     if (!(error instanceof NoAnswer)) throw error;
     problems.push(error.message);
   }
-  return { problems: [...new Set(problems)], warnings, ran };
+  return { problems: [...new Set(problems)], warnings, ran, unsure };
 }
-export const WORDS: Record<Step, string> = {
+export const WORDS: Record<Answer["service"], string> = {
+  none: "no answer, so it is refused",
   allow: "allowed",
   step_up: "asked for the passkey",
   deny: "denied",
@@ -161,37 +188,63 @@ function uncovered({ blocks, unread }: Page, catalog: Catalog): string[] {
   });
 }
 
+type Decided = Answer["service"];
 export interface Compared {
   /** Cases that the two decide differently. */
-  different: { name: string; before: Step; after: Step }[];
+  different: { name: string; before: Decided; after: Decided }[];
   ran: number;
-  left: string[];
+  /** What no case was about, in either of them. */
+  warnings: string[];
 }
-/** Both decide every case that either of them leads to, and those that people wrote. */
+/** Both decide every case that either of them leads to, and those that people wrote, in any form. */
 export async function compareDrafts(
   before: readonly File[],
   after: readonly File[],
   catalog: Catalog,
   limits: Limits = CERBOS,
 ): Promise<Compared> {
-  const both = [before, after].map((files) => casesOf(files, readPage(files, catalog), catalog));
+  const warnings = new Set<string>();
   const cases = new Map<string, { name: string; question: Question }>();
-  for (const { made, own } of both)
+  const foreign = new Map<string, File>();
+  for (const files of [before, after]) {
+    const page = readPage(files, catalog);
+    const { made, own, other } = casesOf(files, page, catalog);
     for (const one of [...made.cases, ...made.unsure, ...own])
       cases.set(JSON.stringify(one.question), one);
+    for (const one of blindSpots(page, made)) warnings.add(one);
+    for (const file of files)
+      if (other.includes(file.name)) foreign.set(file.name + file.text, file);
+  }
   const asked = [...cases.values()];
   const questions = asked.map(({ question }) => question);
   const [old, now] = [
     await simulateMany(questions, before, catalog, limits),
     await simulateMany(questions, after, catalog, limits),
   ];
-  const different = asked.flatMap(({ name }, at) => {
-    const [one, other] = [old[at]?.service ?? "deny", now[at]?.service ?? "deny"];
-    return one === other ? [] : [{ name, before: one, after: other }];
-  });
-  return {
-    different,
-    ran: asked.length,
-    left: [...new Set(both.flatMap(({ made }) => made.left))],
+  const different: Compared["different"] = [];
+  const add = (name: string, one: Decided = "none", other: Decided = "none") => {
+    if (one !== other) different.push({ name, before: one, after: other });
   };
+  asked.forEach(({ name }, at) => {
+    add(name, old[at]?.service, now[at]?.service);
+  });
+  let ran = asked.length;
+  for (const file of foreign.values()) {
+    const [one, other] = await Promise.all(
+      [before, after].map(async (files) => {
+        const policies = files.filter((each) => !isTest(each));
+        const [result] = await runTests([...policies, file], catalog, limits);
+        if (!result || result.error) throw new NoAnswer(`${file.name}: ${result?.error}`);
+        return result.answers;
+      }),
+    );
+    one?.forEach(({ what, effect }, at) => {
+      if (!effect) warnings.add(`${file.name}, ${what}: was not run`);
+      else {
+        ran++;
+        add(`${file.name}, ${what}`, effect, other?.[at]?.effect ?? "none");
+      }
+    });
+  }
+  return { different, ran, warnings: [...warnings] };
 }

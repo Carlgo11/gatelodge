@@ -28,7 +28,7 @@ The policy workspace is a program of its own, without a page so far. It runs Cer
 ```sh
 docker build -t gatelodge-workbench -f apps/workbench/Dockerfile .
 bun apps/iam/src/policy-tool.ts catalog applications.json Europe/Stockholm > catalog.json
-workbench() { docker run --rm --network none --read-only --tmpfs /tmp --user "$(id -u)" -v "$PWD:/work" -w /work gatelodge-workbench "$@"; }
+workbench() { docker run --rm --network none --read-only --tmpfs /tmp --user "$(id -u)" -v "$PWD:/work:${access:-ro}" -w /work gatelodge-workbench "$@"; }
 workbench check my-policies catalog.json
 workbench compare old-policies my-policies catalog.json
 ```
@@ -36,10 +36,10 @@ workbench compare old-policies my-policies catalog.json
 - The catalog lists applications, resources and signals. It holds no person, group or grant.
 - `check` makes up cases from the rules, on both sides of each limit, and lets Cerbos decide them and your own. It ends with 1 if anything is wrong, such as a condition that lets people in when a signal is missing.
 - `compare` lists the cases that two versions decide differently. Other requests may differ too.
-- `cases` writes the made-up cases to `generated_test.yaml`, so that `policy test` runs them as well. Pack the folder afterwards.
+- `access=rw workbench cases my-policies catalog.json` writes the made-up cases to `generated_test.yaml`, so that `policy test` runs them as well. Pack the folder afterwards. Nothing else needs to write.
 - `try FOLDER CATALOG QUESTION` decides one question from a JSON file, in the form that the login service asks it.
 
-Rules that it cannot put into words are left as they are and named in a warning.
+Rules and expressions that it cannot put into words are left as they are, and both `check` and `compare` name them in a warning. For those it only looks whether a missing signal lets someone in. A comment goes with the condition it belongs to if that is removed. If a change would lose another one, it is refused.
 
 ## Without `ssoctl`
 
