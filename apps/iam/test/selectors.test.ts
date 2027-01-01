@@ -107,11 +107,12 @@ test("P2-2 what has no one meaning is refused before it is written", () => {
 
 const S = "request.principal.attr.signals";
 test("P2-2 a time that is always or never true gets no words", () => {
-  for (const hour of [
-    `${S}.local.hour >= 5 || ${S}.local.hour < 5`,
-    `${S}.local.hour >= 5 && ${S}.local.hour < 5`,
-  ])
-    expect(JSON.stringify(explainMatch({ expr: hour }, { local: {}, selectors }))).not.toContain(
-      "From",
-    );
+  const L = `${S}.local`;
+  const from = `(${L}.hour > 0 || ${L}.hour == 0 && ${L}.minute >= 0)`;
+  const before = `(${L}.hour < 0 || ${L}.hour == 0 && ${L}.minute < 0)`;
+  const said = (expr: string) => JSON.stringify(explainMatch({ expr }, { local: {}, selectors }));
+  for (const joined of ["||", "&&"])
+    expect(said(`${L}.hour >= 5 ${joined} ${L}.hour < 5`)).not.toContain("From");
+  // Its parts can still have words of their own, but not a limit at midnight.
+  for (const one of [from, before]) expect(said(one)).not.toMatch(/"words":"[^"]*(00|24):00/);
 });

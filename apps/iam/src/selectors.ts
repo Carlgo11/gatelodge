@@ -269,7 +269,8 @@ function span(text: string): [number, number] | null {
   for (const side of ["from", "before"] as const) {
     const [, hour, same, minute] = shapes[side].exec(text) ?? [];
     const at = Number(hour) * 60 + Number(minute);
-    if (hour !== undefined && hour === same && at < DAY && Number(minute) < 60)
+    // From or before the first minute is always or never true.
+    if (hour !== undefined && hour === same && at > 0 && at < DAY && Number(minute) < 60)
       return side === "from" ? [at, DAY] : [0, at];
   }
   return null;

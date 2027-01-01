@@ -20,7 +20,9 @@ COPY apps/iam/src apps/iam/src
 # It signs people in the way the demo shows.
 COPY apps/demo/src/relying-party.ts apps/demo/src/
 COPY apps/workbench/src apps/workbench/src
-# Otherwise Bun would take settings, and programs to run first, from the folder it is started in.
-RUN ["bun", "-e", "await Bun.write('/app/bunfig.toml', '')"]
+# Bun takes settings, and programs to run, from the folder it is started in. That must never be the
+# one that is checked, so paths are read from /work and the program never starts there.
+RUN ["bun", "-e", "await Bun.write('/app/bunfig.toml', ''); await Bun.write('/app/tsconfig.json', '{}')"]
+ENV WORKBENCH_FOLDER=/work
 USER 65532:65532
-ENTRYPOINT ["bun", "--no-env-file", "--config=/app/bunfig.toml", "/app/apps/workbench/src/main.ts"]
+ENTRYPOINT ["bun", "--cwd=/app", "--no-env-file", "--config=/app/bunfig.toml", "--tsconfig-override=/app/tsconfig.json", "/app/apps/workbench/src/main.ts"]

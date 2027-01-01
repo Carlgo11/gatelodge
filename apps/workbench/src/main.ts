@@ -1,6 +1,6 @@
 // The policy workspace for a terminal and for CI, and "serve" for its page.
 import { rename } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { defused } from "../../iam/src/plain.ts";
 import { type Catalog, parseCatalog } from "../../iam/src/policy-catalog.ts";
 import { readTexts } from "../../iam/src/policy-package.ts";
@@ -109,7 +109,10 @@ const commands: {
   },
 ];
 
-const [name = "", ...args] = process.argv.slice(2);
+/** In the image paths start at the folder that was given to it, and not where the program runs. */
+const at = (path: string) => resolve(process.env.WORKBENCH_FOLDER ?? ".", path);
+const [name = "", ...given] = process.argv.slice(2);
+const args = given.map(at);
 const command = commands.find(
   ({ usage }) => usage.split(" ")[0] === name && usage.split(" ").length === args.length + 1,
 );

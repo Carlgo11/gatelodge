@@ -75,12 +75,17 @@ export class NotChanged extends Error {}
 const BY_HAND = "can't be read here. Change it in a text editor";
 
 const sorted = (rules: readonly Rule[]) => {
+  // A digest at each level, because a text in a text in a text doubles in size each time.
   const plain = (value: unknown): string =>
-    JSON.stringify(value, (key, inner) =>
-      (key === "of" || key === "when" || key === "values" || key === "keys") && Array.isArray(inner)
-        ? inner.map(plain).sort()
-        : inner,
-    );
+    new Bun.CryptoHasher("sha256")
+      .update(
+        JSON.stringify(value, (key, inner) =>
+          ["of", "when", "values", "keys"].includes(key) && Array.isArray(inner)
+            ? inner.map(plain).sort()
+            : inner,
+        ),
+      )
+      .digest("hex");
   // Conditions for everyone are one rule, in however many they were given.
   const everywhere = rules.filter(({ place }) => !place.applications).flatMap(({ when }) => when);
   const places = rules.filter(({ place }) => place.applications);

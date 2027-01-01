@@ -61,15 +61,15 @@ function casesOf(files: readonly File[], page: Page, catalog: Catalog): Cases {
   const other: string[] = [];
   for (const file of files) {
     if (!isTest(file) || file.name === GENERATED) continue;
-    const cases = readCases(file.text);
+    const cases = readCases(file);
     if (cases) own.push(...cases);
     else other.push(file.name);
   }
-  return { made: makeCases(page.blocks, catalog), own, other };
+  return { made: makeCases(page.blocks, catalog, files), own, other };
 }
 /** The files with cases that fit the rules as they are now. */
 export function withCases(files: readonly File[], catalog: Catalog): File[] {
-  const { cases } = makeCases(readPage(files, catalog).blocks, catalog);
+  const { cases } = makeCases(readPage(files, catalog).blocks, catalog, files);
   const rest = files.filter(
     ({ name, text }) => name !== GENERATED && (name !== OWN || text !== ""),
   );
@@ -131,7 +131,9 @@ export async function checkDraft(
     all.forEach(({ name, expected }, at) => {
       const isOwn = at >= made.cases.length;
       const answer = answers[at] as Answer;
-      const got = isOwn ? answer.service : answer.cerbos;
+      // Without an answer the service refuses, and that is what somebody can expect.
+      const service = answer.service === "none" ? "deny" : answer.service;
+      const got = isOwn ? service : answer.cerbos;
       // Cerbos ran the own ones too, but knows nothing of being asked again.
       if (got === expected || (isOwn && problems.some((one) => one.includes(`: ${name}, `))))
         return;

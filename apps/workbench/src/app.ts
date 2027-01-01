@@ -17,22 +17,24 @@ import {
   tokenFor,
 } from "../../iam/src/web/shared.ts";
 import { placesOf } from "./cases.ts";
-import { checkDraft, compareDrafts, withCases } from "./check.ts";
-import { changeDraft, type File, NotChanged, readPage } from "./draft.ts";
-import { caseFile, OWN, readCases } from "./files.ts";
+import { jobs } from "./jobs.ts";
 import { signInPage, workspacePage } from "./page.ts";
 import { MOST, requests } from "./requests.ts";
-import { type Limits, NoAnswer, pack, simulate } from "./simulate.ts";
-import { rangeOfRule } from "./text.ts";
+import type { Limits } from "./simulate.ts";
+import type { Given, Work } from "./work.ts";
 
 interface Options {
   brand: Brand;
+  /** Where browsers reach the page. */
+  origin: string;
   catalog: Catalog;
   /** What the browser runs. */
   script: string;
   clock: () => number;
   log: Log;
   limits: Limits;
+  /** How long any piece of work may take, instead of what jobs.ts says. */
+  milliseconds?: number;
   party: ReturnType<typeof relyingParty>;
 }
 const COOKIES = {
@@ -42,8 +44,6 @@ const COOKIES = {
 /** Nobody can ask later whether the grant still holds, so using a session does not extend it. */
 const SESSION = 60 * 60_000;
 const TRANSACTION = 10 * 60_000;
-const AT_ONCE = 2;
-const WAITING = 6;
 
 /** Entries by a random key, each for the same time. The oldest make room for new ones. */
 class Store<T> {
@@ -70,28 +70,37 @@ class Store<T> {
     return value;
   }
 }
-/** Lets a few run at once and a few more wait. */
-function gate() {
-  let running = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(work: () => Promise<T>): Promise<T> => {
-    if (running >= AT_ONCE) {
-      if (waiting.length >= WAITING) throw new Rejected(503, "busy");
-      await new Promise<void>((go) => waiting.push(go));
-    } else running++;
-    try {
-      return await work();
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else running--;
-    }
+/**
+ * A sign-in that has only begun stays with the browser, which can't read it. Kept here, anyone could
+ * begin so many that there is no room for others. Its code works once at the issuer.
+ */
+function sealed<T>(lifetime: number, clock: () => number) {
+  const key = crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+  return {
+    async seal(value: T): Promise<string> {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const text = new TextEncoder().encode(JSON.stringify({ value, until: clock() + lifetime }));
+      const hidden = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key, text);
+      return Buffer.concat([iv, new Uint8Array(hidden)]).toString("base64url");
+    },
+    async open(given = ""): Promise<T | undefined> {
+      const bytes = new Uint8Array(Buffer.from(given, "base64url"));
+      const plain = await crypto.subtle
+        .decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, await key, bytes.slice(12))
+        .catch(() => null);
+      if (!plain) return;
+      const { value, until } = JSON.parse(new TextDecoder().decode(plain));
+      return until > clock() ? value : undefined;
+    },
   };
 }
 
 /** Holds sign-ins and nothing else. A draft comes with each request and goes back with the answer. */
 export function createWorkspace(options: Options) {
-  const { brand, catalog, script, clock, log, limits, party } = options;
+  const { brand, origin, catalog, script, clock, log, limits, milliseconds, party } = options;
   const app = new Hono<Env>();
   const places = [
     ...placesOf("application", catalog).map((place) => ({ ...place, actions: ["open"] })),
@@ -99,9 +108,9 @@ export function createWorkspace(options: Options) {
       resources.map(({ kind, key }) => ({ kind, application, key, actions: actions[kind] ?? [] })),
     ),
   ];
-  const transactions = new Store<Transaction>(TRANSACTION, clock);
+  const transactions = sealed<Transaction>(TRANSACTION, clock);
   const sessions = new Store<true>(SESSION, clock);
-  const limited = gate();
+  const work = jobs({ catalog, limits, ...(milliseconds ? { milliseconds } : {}) });
 
   protect(app, {
     now: () => new Date(clock()),
@@ -122,11 +131,11 @@ export function createWorkspace(options: Options) {
   });
   app.get("/auth/login", async (c) => {
     const { url, transaction } = await party.begin();
-    setCookie(c, COOKIES.transaction, transactions.add(transaction), cookieOptions);
+    setCookie(c, COOKIES.transaction, await transactions.seal(transaction), cookieOptions);
     return c.redirect(url);
   });
   app.get("/auth/callback", async (c) => {
-    const transaction = transactions.take(getCookie(c, COOKIES.transaction));
+    const transaction = await transactions.open(getCookie(c, COOKIES.transaction));
     deleteCookie(c, COOKIES.transaction, cookieOptions);
     // Never starts over by itself, or a refusal would become a loop.
     const failed = (why: string) => c.html(signInPage(brand, why), 400);
@@ -150,8 +159,9 @@ export function createWorkspace(options: Options) {
   const guard = async (c: C, next: () => Promise<void>) => {
     const key = keyOf(c);
     if (!sessions.get(key)) throw new Rejected(401, "signed_out");
-    if (c.req.method !== "GET" && c.req.header("x-csrf-token") !== tokenFor(key))
-      throw new Rejected(403, "forbidden");
+    const isOurs =
+      c.req.header("origin") === origin && c.req.header("x-csrf-token") === tokenFor(key);
+    if (c.req.method !== "GET" && !isOurs) throw new Rejected(403, "forbidden");
     await next();
   };
   app.post("/auth/logout", guard, (c) => {
@@ -166,72 +176,11 @@ export function createWorkspace(options: Options) {
     maxSize: MOST.request,
     onError: (c) => c.json({ error: "too_large" }, 413),
   });
-  const answers = <T>(name: string, schema: z.ZodType<T>, work: (given: T) => unknown) =>
+  const answers = (name: Work) =>
     app.post(`/api/${name}`, guard, small, async (c) => {
-      const given = await body(c, schema);
-      try {
-        return c.json((await work(given)) as object);
-      } catch (error) {
-        // Both say why in words that were written for people.
-        if (error instanceof NotChanged || error instanceof NoAnswer)
-          return c.json({ refused: error.message });
-        throw error;
-      }
+      const given = (await body(c, requests[name] as z.ZodType<unknown>)) as Given;
+      return c.json(await work(name, keyOf(c), given, c.req.raw.signal));
     });
-  const withPage = (files: readonly File[]) => {
-    const { blocks, unread } = readPage(files, catalog);
-    const ranges = blocks.map(({ file, index }) => {
-      try {
-        return rangeOfRule(files.find(({ name }) => name === file)?.text ?? "", index);
-      } catch {
-        return null;
-      }
-    });
-    return { files, page: { blocks, unread, ranges } };
-  };
-
-  answers("read", requests.read, ({ files }) => withPage(files));
-  answers("change", requests.change, ({ files, change }) =>
-    withPage(changeDraft(files, change, catalog)),
-  );
-  answers("check", requests.check, ({ files }) =>
-    limited(() => checkDraft(files, catalog, limits)),
-  );
-  answers("try", requests.try, async ({ files, question }) => {
-    const [answer] = await limited(() => simulate(files, [question as never], catalog, limits));
-    if (!answer) throw new NoAnswer("Cerbos gave no answer");
-    return answer;
-  });
-  answers("compare", requests.compare, ({ before, after }) =>
-    limited(() => compareDrafts(before, after, catalog, limits)),
-  );
-  answers("pack", requests.pack, async ({ files, name }) => {
-    const { problems } = await limited(() => checkDraft(files, catalog, limits));
-    if (problems.length > 0) return { problems };
-    try {
-      return pack(withCases(files, catalog), catalog, name);
-    } catch (error) {
-      return { problems: [(error as Error).message] };
-    }
-  });
-  answers("cases", requests.cases, ({ files, own }) => {
-    const isOwn = ({ name }: File) => name === OWN;
-    const tests = files.filter(({ name }) => name.endsWith("_test.yaml"));
-    const written = readCases(files.find(isOwn)?.text ?? "");
-    if (!own)
-      return {
-        own: written ?? [],
-        other: tests.filter((file) => !isOwn(file) || !written).map(({ name }) => name),
-      };
-    if (!written) throw new NotChanged(`${OWN} is written in another form. Rename it first`);
-    let file: File;
-    try {
-      file = caseFile(OWN, own as never, "draft_1");
-    } catch (error) {
-      throw new NotChanged((error as Error).message);
-    }
-    const rest = files.filter((one) => !isOwn(one));
-    return withPage(own.length === 0 ? rest : [...rest, file]);
-  });
+  for (const name of Object.keys(requests) as Work[]) answers(name);
   return app;
 }

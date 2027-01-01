@@ -88,12 +88,12 @@ export function chips(
         el(
           "li",
           {},
-          known[value] ?? value,
+          Object.hasOwn(known, value) ? known[value] : value,
           button(
             "×",
             "quiet",
             () => set(values.filter((one) => one !== value)),
-            `Remove ${known[value] ?? value}`,
+            `Remove ${Object.hasOwn(known, value) ? known[value] : value}`,
           ),
         ),
       ),
@@ -139,7 +139,8 @@ function valueInput(
       value: clock(Number(condition.values[at])),
       "aria-label": at === 0 ? `${name}, from` : `${name}, to`,
       input: () => {
-        const entered = minutes(input.value);
+        // An empty field is no time. Saving asks for one then.
+        const entered = input.value === "" ? Number.NaN : minutes(input.value);
         // Midnight is the end of the day where something ends.
         condition.values[at] = at === 1 && entered === 0 ? DAY : entered;
       },

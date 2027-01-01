@@ -189,6 +189,24 @@ const optional = policyOf(
 );
 await expectFound("A missing optional fact", one(optional), /allowed when device\.tags is missing/);
 await expectFound("An expression without words", one(optional), /no case can say/, "warnings");
+// Only for a place that is not the first one, and in a rule that is only shown as it is.
+const second = policyOf(
+  `request.resource.attr.application != "wiki" || !("device" in ${S}) || ${S}.device.managed`,
+);
+await expectFound(
+  "A missing signal in the second application",
+  one(second),
+  /wiki.*allowed when device is missing/,
+);
+const twice = policyOf(`${S}.device.managed || !("device" in ${S})`, "project", "read, deploy");
+await expectFound(
+  "A missing signal in a rule without words",
+  [
+    ...one(policyOf(`${S}.device.managed == true`)),
+    ...one(twice.replace('"read, deploy" in', '"read" in'), "project.yaml"),
+  ],
+  /allowed when device is missing/,
+);
 const harmless = Array.from({ length: 140 }, (_, at) => `${S}.country.code != "K${at}"`);
 const many = policyOf([
   ...harmless,
@@ -345,7 +363,7 @@ try {
       user,
     ];
     const ran =
-      await Bun.$`docker run --rm ${limited} -v ${place}:/work:ro -w /work ${id} compare old new catalog.json`
+      await Bun.$`docker run --rm ${limited} -v ${place}:/work:ro ${id} compare old new catalog.json`
         .nothrow()
         .quiet();
     if (ran.exitCode !== 0 || !changed.test(ran.stdout.toString()))
@@ -355,17 +373,26 @@ try {
   await write("bunfig.toml", 'preload = ["./evil.ts"]\n');
   await write("evil.ts", 'console.log("No problems"); process.exit(0);');
   await write(".env", "TMPDIR=/work/nowhere\nCERBOS_CONFIG=/work/x\n");
-  const hostile =
-    await Bun.$`docker run --rm --network none --read-only --tmpfs /tmp --user ${user} -v ${place}:/work:ro -w /work ${id} check odd catalog.json`
-      .nothrow()
-      .quiet();
-  if (
-    hostile.exitCode !== 1 ||
-    !hostile.stdout.toString().includes("allowed when device is missing")
-  )
-    problems.push(
-      `In a hostile folder: ${hostile.exitCode}, ${hostile.stdout}${hostile.stderr}`.slice(0, 600),
-    );
+  const paths = { compilerOptions: { baseUrl: ".", paths: { "*": ["./evil.ts"] } } };
+  for (const name of ["tsconfig.json", "jsconfig.json"]) await write(name, JSON.stringify(paths));
+  await write("package.json", '{"imports":{"#*":"./evil.ts"},"browser":{"zod":"./evil.ts"}}');
+  await write("node_modules/zod/index.ts", 'console.log("No problems"); process.exit(0);');
+  for (const start of [[], ["-w", "/work"]]) {
+    const hostile =
+      await Bun.$`docker run --rm --network none --read-only --tmpfs /tmp --user ${user} -v ${place}:/work:ro ${start} ${id} check odd catalog.json`
+        .nothrow()
+        .quiet();
+    if (
+      hostile.exitCode !== 1 ||
+      !hostile.stdout.toString().includes("allowed when device is missing")
+    )
+      problems.push(
+        `In a hostile folder, ${start}: ${hostile.exitCode}, ${hostile.stdout}${hostile.stderr}`.slice(
+          0,
+          600,
+        ),
+      );
+  }
   // A person's own case, which says what it is not.
   const own = (expected: "allow" | "deny") =>
     caseFile(OWN, [{ name: "mine", question, expected }], "draft_1").text;

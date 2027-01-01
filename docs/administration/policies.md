@@ -28,7 +28,7 @@ The policy workspace is a program of its own, for a terminal and for CI, and [wi
 ```sh
 docker build -t gatelodge-workbench -f apps/workbench/Dockerfile .
 bun apps/iam/src/policy-tool.ts catalog applications.json Europe/Stockholm > catalog.json
-workbench() { docker run --rm --network none --read-only --tmpfs /tmp --user "$(id -u)" -v "$PWD:/work:${access:-ro}" -w /work gatelodge-workbench "$@"; }
+workbench() { docker run --rm --network none --read-only --tmpfs /tmp --user "$(id -u)" -v "$PWD:/work:${access:-ro}" gatelodge-workbench "$@"; }
 workbench check my-policies catalog.json
 workbench compare old-policies my-policies catalog.json
 ```
@@ -39,7 +39,7 @@ workbench compare old-policies my-policies catalog.json
 - `access=rw workbench cases my-policies catalog.json` writes the made-up cases to `generated_test.yaml`, so that `policy test` runs them as well. Pack the folder afterwards. Nothing else needs to write.
 - `try FOLDER CATALOG QUESTION` decides one question from a JSON file, in the form that the login service asks it.
 
-Rules and expressions that it cannot put into words are left as they are, and both `check` and `compare` name them in a warning. For those it only looks whether a missing signal lets someone in. A comment goes with the condition it belongs to if that is removed. If a change would lose another one, it is refused.
+Rules and expressions that it cannot put into words are left as they are, and both `check` and `compare` name them in a warning. For those it only tries a few requests with and without each signal they mention, to find one that is let in because a signal is missing. That can miss something, so read them yourself. A comment goes with the condition it belongs to if that is removed. If a change would lose another one, it is refused.
 
 ### With a page
 
@@ -61,10 +61,11 @@ The same image serves a page where people write rules without knowing the format
 3. Start it behind a proxy with TLS that lets requests of 2 MB through. It listens on port 3000 and needs to reach the issuer, and nothing else.
 
    ```sh
-   docker run -d --name policy-workspace --read-only --tmpfs /tmp --cap-drop ALL --memory 1g -v "$PWD/workspace:/run/workspace:ro" -p 127.0.0.1:3000:3000 gatelodge-workbench serve /run/workspace/config.json
+   docker run -d --name policy-workspace --init --restart unless-stopped --read-only --tmpfs /tmp --cap-drop ALL --memory 1g -v "$PWD/workspace:/run/workspace:ro" -p 127.0.0.1:3000:3000 gatelodge-workbench serve /run/workspace/config.json
    ```
 
 - A draft is only in the open page. The server keeps none and logs none, and the page warns before it is left with changes that were not exported.
+- Each piece of work is a process of its own, and is stopped after 30 seconds. At most two checks run at once, so with many people at work some are asked to try again.
 - A sign-in lasts an hour, because the workspace cannot ask whether the access still holds. The draft stays in the page while you sign in again. **Someone whose access you take away can go on until then**, with drafts only.
 - Write a new catalog and restart it after you change applications, resources or signals.
 

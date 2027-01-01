@@ -16,7 +16,7 @@ test("P2-7 written cases are read back as they were", () => {
   expect(cases.length).toBeGreaterThan(10);
   const byName = (all: readonly { name: string }[]) =>
     all.toSorted((a, b) => (a.name < b.name ? -1 : 1));
-  const read = readCases(caseFile(GENERATED, cases, "draft_1").text) ?? [];
+  const read = readCases(caseFile(GENERATED, cases, "draft_1")) ?? [];
   expect(byName(read)).toEqual(byName(cases));
 });
 
@@ -32,21 +32,21 @@ test("P2-6 a case can expect to be asked for the passkey, and says so as two to 
   expect(text).toContain("old, with a new passkey check");
   expect(text.match(/EFFECT_DENY/g)).toHaveLength(1);
   expect(text.match(/EFFECT_ALLOW/g)).toHaveLength(1);
-  expect(readCases(text)).toEqual([one]);
+  expect(readCases({ name: OWN, text })).toEqual([one]);
 });
 
 test("P2-3 a test file in another form is not read, and two cases cannot share a name", () => {
   const [one] = made();
   if (!one) throw new Error("No case");
   const { text } = caseFile(OWN, [one], "draft_1");
-  expect(readCases("")).toEqual([]);
+  expect(readCases({ name: OWN, text: "" })).toEqual([]);
   for (const other of [
     "a: [",
     "name: a",
     `${text}options: {}\n`,
     text.replace("resources: [", "resources: [a, "),
   ])
-    expect(readCases(other)).toBeNull();
+    expect(readCases({ name: OWN, text: other })).toBeNull();
   expect(() => caseFile(OWN, [one, one], "draft_1")).toThrow("Two cases have the name");
 });
 
@@ -67,4 +67,34 @@ test("P2-7 no rule gives a case without a grant that is allowed, and names stay 
     ).toEqual([]);
     expect(() => caseFile(GENERATED, cases, "draft_1")).not.toThrow();
   }
+});
+
+test("P2-7 a file of one's own that says more than the page can write is left to people", () => {
+  const [one] = made();
+  if (!one) throw new Error("No case");
+  const { text } = caseFile(OWN, [one], "draft_1");
+  const read = (given: string, name = OWN) => readCases({ name, text: given });
+  expect(read(text)).toHaveLength(1);
+  expect(read(text.replaceAll("\n", "\r\n"))).toHaveLength(1);
+  expect(read(text.replace("principals:", "# Asked for by the office\nprincipals:"))).toBeNull();
+  for (const [from, to] of [
+    ['"roles":["authenticated"]', '"roles":["authenticated","admin"]'],
+    ['"id":"person"', '"id":"robin"'],
+    [one.name, `${one.name}\u202e`],
+  ] as const) {
+    expect(text).toContain(from);
+    expect(read(text.replaceAll(from, to)), to).toBeNull();
+    expect(read(text.replaceAll(from, to), "theirs_test.yaml"), to).toBeNull();
+  }
+});
+
+test("P2-6 two cases that only sound like one that asks again stay two", () => {
+  const question = made().find(({ expected }) => expected === "deny")?.question;
+  if (!question) throw new Error("No case");
+  const other = { ...question, resource: { ...question.resource, application: "wiki" } };
+  const cases: OwnCase[] = [
+    { name: "late", question, expected: "deny" },
+    { name: "late, with a new passkey check", question: other, expected: "allow" },
+  ];
+  expect(readCases(caseFile(OWN, cases, "draft_1"))).toEqual(cases);
 });

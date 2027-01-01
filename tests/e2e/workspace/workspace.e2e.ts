@@ -93,6 +93,11 @@ test("P3-3 the example is built from nothing, and decides the same as the file",
   await side.getByLabel("Managed device").selectOption({ label: "Yes" });
   await button(page, "Try").click();
   await expect(side.getByText("Login service: Asks for the passkey")).toBeVisible();
+  // An answer goes as soon as it is about something else.
+  await side.getByLabel("Time, UTC").fill("21:00");
+  await expect(side.getByText(/Login service:/)).toBeHidden();
+  await button(page, "Try").click();
+  await expect(side.getByText("Login service: Asks for the passkey")).toBeVisible();
   await side.getByRole("button", { name: "Keep as a test case" }).click();
   await dialog.getByLabel("Name").fill("late in the evening");
   await button(page, "Keep").click();
@@ -138,8 +143,30 @@ test("P3-4 what was imported is exported with the same bytes, and a refusal chan
   await dialog.getByRole("button", { name: "Remove Norway" }).click();
   await save(page);
   await expect(page.getByText("Country is Sweden", { exact: true })).toBeVisible();
+  await expect(page.getByText("Changed in this page")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rules" })).toBeFocused();
+  const side = page.getByRole("complementary");
+  await button(page, "Try").click();
+  await expect(side.getByText(/Login service:/)).toBeVisible();
   await button(page, "Undo").click();
   await expect(page.getByText("Country is Sweden or Norway")).toBeVisible();
+  await expect(side.getByText(/Login service:/)).toBeHidden();
+  await expect(button(page, "Undo")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Rules" })).toBeFocused();
+
+  // What can't be kept byte for byte is not taken.
+  const odd = { name: "odd.yaml", mimeType: "text/plain", buffer: Buffer.from([0x61, 0xff]) };
+  await upload(page, [odd]);
+  await expect(page.getByText("odd.yaml is no text in UTF-8")).toBeVisible();
+  await expect(page.getByText("Country is Sweden or Norway")).toBeVisible();
+
+  // Escape does not drop what was filled in.
+  await page.getByRole("button", { name: /^Edit: open/ }).click();
+  await dialog.getByRole("button", { name: "Remove Norway" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("alert")).toContainText("Not saved yet");
+  await button(page, "Cancel").click();
+  await expect(dialog).toBeHidden();
 });
 
 test("P3-1 a draft outlives the sign-in, and goes on after a new one", async ({

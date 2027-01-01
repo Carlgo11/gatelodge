@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPlain } from "../../iam/src/plain.ts";
 import type { Step } from "../../iam/src/policy-step.ts";
 import { betterEvidence } from "../../iam/src/policy-step.ts";
 import type { Case } from "./cases.ts";
@@ -114,15 +115,15 @@ const suite = z.strictObject({
   principals: z.record(
     z.string(),
     z.strictObject({
-      id: z.string(),
-      roles: z.array(z.string()),
+      id: z.literal("person"),
+      roles: z.tuple([z.literal("authenticated")]),
       attr: question.pick({ actionsHere: true, boundProof: true, signals: true }),
     }),
   ),
   resources: z.record(
     z.string(),
     z.strictObject({
-      id: z.string(),
+      id: z.literal("resource"),
       kind: z.string(),
       policyVersion: z.string(),
       attr: z.strictObject({ application: z.string(), key: z.string() }),
@@ -146,8 +147,22 @@ const suite = z.strictObject({
     }),
   ),
 });
-/** The cases in a file of this form, or null if it is written in another one. Cerbos runs it then. */
-export function readCases(text: string): OwnCase[] | null {
+/**
+ * The cases in a file of this form, or null if it is written in another one. Cerbos runs it then. The
+ * file that the page writes has to be exactly what it would write, or something in it would be lost.
+ */
+export function readCases({ name, text }: File): OwnCase[] | null {
+  const cases = casesIn(text);
+  if (name !== OWN || !cases || cases.length === 0) return cases;
+  const version = /policyVersion: (\w+), attr/.exec(text)?.[1] ?? "";
+  const same = (one: string) => one.replaceAll("\r\n", "\n");
+  try {
+    return same(caseFile(OWN, cases, version).text) === same(text) ? cases : null;
+  } catch {
+    return null;
+  }
+}
+function casesIn(text: string): OwnCase[] | null {
   if (text.trim() === "") return [];
   let parsed: unknown;
   try {
@@ -167,7 +182,7 @@ export function readCases(text: string): OwnCase[] | null {
     for (const name of input.principals) {
       const person = principals[name];
       const effect = expected.find((one) => one.principal === name)?.actions[action];
-      if (!person || !effect || cases.has(name)) return null;
+      if (!person || !effect || cases.has(name) || !isPlain(name)) return null;
       cases.set(name, {
         name,
         question: {
@@ -182,6 +197,9 @@ export function readCases(text: string): OwnCase[] | null {
   for (const [name, one] of cases) {
     const again = cases.get(name + AGAIN);
     if (again?.expected !== "allow" || one.expected !== "deny") continue;
+    // Somebody may have given two cases such names.
+    const better = betterEvidence(one.question.resource.kind, one.question.signals);
+    if (!better || !Bun.deepEquals(again.question, { ...one.question, ...better })) continue;
     one.expected = "step_up";
     cases.delete(name + AGAIN);
   }

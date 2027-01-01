@@ -128,6 +128,8 @@ function writeList(
   meaning: Meaning,
 ): string {
   const free = new Set(entries);
+  const notes = ({ start, end }: Entry) =>
+    commentsIn(text).filter(({ at }) => at >= start && at < end).length;
   const take = (test: (entry: Entry) => boolean) => {
     const found = [...free].find(test);
     if (found) free.delete(found);
@@ -159,9 +161,16 @@ function writeList(
     if (!old?.inner || !group) {
       // One about the same thing was changed, so what people wrote beside it still belongs there.
       const about = aboutOf(meaning(match));
-      const was = group
-        ? undefined
-        : take((entry) => about !== null && aboutOf(meaning(entry.match)) === about);
+      const isIt = (entry: Entry) => about !== null && aboutOf(meaning(entry.match)) === about;
+      const candidates = group ? [] : [...free].filter(isIt);
+      // Nobody can tell which of them it was, so their comments could end up at the wrong one.
+      if (candidates.length > 1 && candidates.some((entry) => notes(entry) > 0))
+        throw new Error(
+          "It is not clear where a comment in the file belongs. Change it in a text editor",
+        );
+      const was = group ? undefined : take(isIt);
+      if (was && notes(was) > commentsIn(was.above + was.behind).length)
+        throw new Error("A comment in the file would be lost. Change it in a text editor");
       if (was) place = entries.indexOf(was);
       const text = (was?.above ?? "") + item(match, indent).join(eol) + (was?.behind ?? "") + eol;
       return { place, text: text + (was ? spaceAfter(was) : "") };
@@ -281,13 +290,24 @@ export function removeRule(text: string, index: number): string {
     if (at > from) throw new Error("The rule stands beside its key. Remove it in a text editor");
     return `${text.slice(0, at)} []${text.slice(at, from)}${text.slice(afterLine(text, end))}`;
   }
-  return text.slice(0, lineAt(text, start)) + text.slice(afterLine(text, end));
+  return text.slice(0, withAbove(text, lineAt(text, start))) + text.slice(afterLine(text, end));
 }
-/** Where a rule stands, for the source beside it. */
-export function rangeOfRule(text: string, index: number): [number, number] {
-  const [start, end] = rangeOf(ruleAt(text, index));
-  return [lineAt(text, start), afterLine(text, end)];
+/** The start of the comments right above a line, which are about what stands in it. */
+function withAbove(text: string, line: number): number {
+  let start = line;
+  while (start > 0) {
+    const above = lineAt(text, start - 1);
+    if (!/^ *#/.test(text.slice(above, start))) break;
+    start = above;
+  }
+  return start;
 }
+/** Where each rule stands, for the source beside it. */
+export const rangesOfRules = (text: string): [number, number][] =>
+  rulesIn(text).items.map((rule) => {
+    const [start, end] = rangeOf(rule);
+    return [lineAt(text, start), afterLine(text, end)];
+  });
 export const newPolicy = (kind: string, version: string) =>
   `apiVersion: api.cerbos.dev/v1
 resourcePolicy:

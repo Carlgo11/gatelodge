@@ -1,7 +1,7 @@
 import { PORTAL_CLIENT } from "../../iam/src/config.ts";
 import type { Catalog } from "../../iam/src/policy-catalog.ts";
 import type { Condition, Selector } from "../../iam/src/selectors.ts";
-import type { Block } from "./draft.ts";
+import type { Block, File } from "./draft.ts";
 import { type Facts, questionFor, USUAL, type Value } from "./question.ts";
 import type { Node, Rule } from "./rules.ts";
 import type { Question } from "./simulate.ts";
@@ -301,6 +301,35 @@ export const isAbout = (
   (applications.values.includes(at.application) !== applications.not &&
     (!keys || keys.includes(at.key)));
 
+const whereOf = (action: string, { kind, application, key }: Question["resource"]) =>
+  kind === "application" ? `${action} ${application}` : `${action} ${application} ${kind} ${key}`;
+/** For a rule without words: the signals its file mentions, with a few values each. */
+function blindly({ kind, actions }: Block, text: string, catalog: Catalog): MadeCases["unsure"] {
+  const { selectors } = catalog;
+  const mentions = mentioned(text, selectors);
+  const all = Object.fromEntries(
+    mentions.map(({ selector, operator, values }) => [
+      selector,
+      operator === "containsAny" ? values.map(String) : values[0],
+    ]),
+  ) as Facts;
+  const variants = mentions.flatMap((condition) => variantsOf(condition, selectors));
+  const people: [string, Facts][] = [
+    ["", {}],
+    ["with a new passkey check, ", { method: "passkey", age: 0, proof: true }],
+  ];
+  return placesOf(kind, catalog).flatMap((place) =>
+    [...new Set(actions)].flatMap((action) =>
+      people.flatMap(([who, person]) =>
+        [{ words: "every signal there", change: {} }, ...variants].map(({ words, change }) => ({
+          name: `${whereOf(action, place)}: ${who}${words}`,
+          question: questionFor(place, action, { ...USUAL, ...person, ...all, ...change }),
+        })),
+      ),
+    ),
+  );
+}
+
 export interface MadeCases {
   cases: Case[];
   /** Nobody here can say what these should give. They still show what a missing signal does. */
@@ -308,28 +337,46 @@ export interface MadeCases {
   /** What no case was made for, and why. */
   left: string[];
 }
-export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases {
+export function makeCases(
+  blocks: readonly Block[],
+  catalog: Catalog,
+  files: readonly File[] = [],
+): MadeCases {
   const { selectors } = catalog;
   const cases: Case[] = [];
   const unsure: MadeCases["unsure"] = [];
   const left: string[] = [];
+  const names = new Set<string>();
+  /** Two cases can sound the same, such as for a text that holds a comma. */
+  const named = (name: string) => {
+    let free = name;
+    for (let n = 2; names.has(free); n++) free = `${name} (${n})`;
+    names.add(free);
+    return free;
+  };
   for (const block of blocks) {
     const { kind, actions } = block;
     const [action = ""] = actions;
     const about = `${kind} ${actions.join(", ")}`;
     if (!("rules" in block)) {
-      left.push(`${about}: no case, because this rule can only be read`);
+      left.push(`${about}: only missing signals were tried, because this rule can only be read`);
+      const text = files.find(({ name }) => name === block.file)?.text ?? "";
+      for (const one of blindly(block, text, catalog))
+        unsure.push({ ...one, name: named(one.name) });
       continue;
     }
-    // One place for each set of rules is enough, because nothing else depends on the place.
+    // One place for each set of rules is enough, unless an expression could be about the place.
     const seen = new Set<string>();
     for (const place of placesOf(kind, catalog)) {
       const rules = block.rules.filter((rule) => isAbout(rule, place));
-      const same = rules.map((rule) => block.rules.indexOf(rule)).join();
+      const isOpen = rules.some(({ when }) => sourcesIn(when).length > 0);
+      const same = isOpen
+        ? JSON.stringify(place)
+        : rules.map((rule) => block.rules.indexOf(rule)).join();
       if (seen.has(same)) continue;
       seen.add(same);
       const nodes = rules.flatMap(({ when }) => when);
-      const where = `${action} ${place.application}${kind === "application" ? "" : ` ${place.key}`}`;
+      const where = whereOf(action, place);
       const { found, isCut } = solutions(nodes, selectors);
       if (isCut)
         left.push(
@@ -349,8 +396,13 @@ export function makeCases(blocks: readonly Block[], catalog: Catalog): MadeCases
         const key = JSON.stringify(question);
         if (known.has(key)) return;
         known.add(key);
-        if (expected === null) return void unsure.push({ name: `${where}: ${words}`, question });
-        cases.push({ name: `${where}: ${words}`, question, expected: expected ? "allow" : "deny" });
+        if (expected === null)
+          return void unsure.push({ name: named(`${where}: ${words}`), question });
+        cases.push({
+          name: named(`${where}: ${words}`),
+          question,
+          expected: expected ? "allow" : "deny",
+        });
       };
       for (const [at, facts] of found.entries())
         add(at === 0 ? "everything fits" : `everything fits, way ${at + 1}`, facts);

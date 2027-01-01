@@ -80,8 +80,17 @@ async function ask<T>(path: string, given?: object, isAgain = false): Promise<T>
   if (answer.refused) throw new Failed(answer.refused);
   return answer;
 }
-/** Nothing else can be pressed meanwhile, and a refusal says why. */
+/** What an answer says holds only for the draft and the question it was given for. */
+let forgetAnswer = () => {};
+let isBusy = false;
+/** One at a time, also for buttons that appear meanwhile. A refusal says why. */
 async function attempt(work: () => Promise<void>, where: HTMLElement = status): Promise<void> {
+  if (isBusy) {
+    where.className = "error";
+    where.textContent = "Something else is still under way. Try again in a moment.";
+    return;
+  }
+  isBusy = true;
   const buttons = [...document.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
   const focused = document.activeElement as HTMLElement | null;
   for (const one of buttons) one.disabled = true;
@@ -94,6 +103,7 @@ async function attempt(work: () => Promise<void>, where: HTMLElement = status): 
     where.textContent =
       error instanceof Failed ? error.message : "Something went wrong. Try again.";
   } finally {
+    isBusy = false;
     for (const one of buttons) one.disabled = false;
     if (focused?.isConnected && document.activeElement === document.body) focused.focus();
   }
@@ -107,25 +117,48 @@ interface Read {
   files: File[];
   page: Page;
 }
-async function take(next: Read, { isImport = false } = {}) {
+async function take(next: Read, { isImport = false, isUndo = false } = {}) {
   const cases = await ask<{ own: OwnCase[]; other: string[] }>("/api/cases", { files: next.files });
   if (isImport) before.length = 0;
+  else if (isUndo) before.pop();
   else if (JSON.stringify(next.files) !== JSON.stringify(files)) before.push(files);
   ({ files, page } = next);
   ({ own, other } = cases);
   if (isImport) saved = JSON.stringify(files);
+  forgetAnswer();
   showRules();
   showCases();
 }
-const change = async (wanted: Change) =>
-  take(await ask<Read>("/api/change", { files, change: wanted }));
+/** The button that was pressed may be gone, so the focus goes to the heading above what changed. */
+function changed(said: string) {
+  // Nothing behind an open dialog can be focused or is read out.
+  dialog.close();
+  status.className = "";
+  status.textContent = said;
+  const heading = byId("rules-title");
+  heading.tabIndex = -1;
+  heading.focus();
+}
+async function change(wanted: Change) {
+  await take(await ask<Read>("/api/change", { files, change: wanted }));
+  changed("Changed in this page");
+}
 
 /* Dialogs */
+/** Whether something would be lost by closing it with the Escape key. */
+let keepOpen = () => false;
+dialog.addEventListener("cancel", (event) => {
+  if (!keepOpen()) return;
+  event.preventDefault();
+  const problem = dialog.querySelector('[role="alert"]');
+  if (problem) problem.textContent = "Not saved yet. Press Cancel to drop it.";
+});
 function open(
   title: string,
   body: Node[],
   actions: { name: string; run: () => Promise<void> }[] = [],
 ) {
+  keepOpen = () => false;
   const problem = el("p", { role: "alert" });
   dialog.replaceChildren(
     el("h2", { id: "dialog-title" }, title),
@@ -198,6 +231,7 @@ function editRule(kind: string, action: string, rules: Rule[], at: number) {
             .filter((one) => one.kind === kind && one.application === application)
             .map(({ key }) => key),
   });
+  const was = JSON.stringify(rule);
   const save = async () => {
     const next = rules.toSpliced(at, 1, rule);
     await change({ type: "rules", kind, action, rules: next });
@@ -208,6 +242,7 @@ function editRule(kind: string, action: string, rules: Rule[], at: number) {
     [editor],
     [{ name: "Save rule", run: save }],
   );
+  keepOpen = () => JSON.stringify(rule) !== was;
 }
 function blockCard({ kind, action, block, at }: ReturnType<typeof actionsOf>[number]): HTMLElement {
   const head = el("h3", {}, `${action}, ${kind}`);
@@ -300,10 +335,8 @@ function showRules() {
     attempt(async () => {
       const last = before.at(-1);
       if (!last) return;
-      const next = await ask<Read>("/api/read", { files: last });
-      await take(next);
-      // Going back is no step to go back from.
-      before.splice(-2);
+      await take(await ask<Read>("/api/read", { files: last }), { isUndo: true });
+      changed("Undone");
     }),
   );
   byId("rules").replaceChildren(
@@ -359,6 +392,7 @@ function showTry() {
   if (!place) return;
   if (!place.actions.includes(action)) action = place.actions[0] ?? "";
   const answer = el("div", { role: "status" });
+  forgetAnswer = () => answer.replaceChildren();
   const now = () =>
     place
       ? questionFor(
@@ -382,14 +416,14 @@ function showTry() {
     min: "0",
     value: String(Number(facts.age) / 60),
     input: () => {
-      facts.age = Math.round(ago.valueAsNumber * 60) || 0;
+      facts.age = Math.round(ago.valueAsNumber * 60);
     },
   });
   const time = el("input", {
     type: "time",
     value: clock(Number(facts.time)),
     input: () => {
-      facts.time = minutes(time.value);
+      facts.time = time.value === "" ? Number.NaN : minutes(time.value);
     },
   });
   const signals = selectors.filter(({ provider }) => provider !== undefined).map(signalField);
@@ -450,9 +484,13 @@ function showTry() {
     ...signals,
     button("Try", "main", () =>
       attempt(async () => {
+        if (Number.isNaN(facts.age) || Number.isNaN(facts.time))
+          throw new Failed("Fill in the minutes and the time.");
         const question = now();
         if (!question) return;
         const { cerbos, service } = await ask<Answer>("/api/try", { files, question });
+        // The fields stay open meanwhile.
+        if (JSON.stringify(now()) !== JSON.stringify(question)) return;
         answer.replaceChildren(
           el("p", {}, "Cerbos: ", el("strong", {}, WORDS[cerbos])),
           el("p", {}, "Login service: ", el("strong", {}, WORDS[service])),
@@ -489,6 +527,7 @@ function signalField({ id, name, kind, hint, values = {} }: Selector): HTMLEleme
       values,
       (next) => {
         facts[id] = next.length > 0 ? next : undefined;
+        forgetAnswer();
       },
       name,
     );
@@ -614,20 +653,29 @@ const checked = ({ problems, warnings, ran, unsure }: Checked): HTMLElement[] =>
 ];
 
 /* Files in and out */
-const chosenFiles = (input: HTMLInputElement) =>
+const textsOf = (given: readonly globalThis.File[]) =>
   Promise.all(
-    [...(input.files ?? [])].map(async (file) => ({ name: file.name, text: await file.text() })),
+    given.map(async (file) => {
+      // What can't be kept byte for byte is refused, and not changed without a word.
+      const text = await file
+        .arrayBuffer()
+        .then((bytes) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes))
+        .catch(() => null);
+      if (text === null) throw new Failed(`${file.name} is no text in UTF-8.`);
+      return { name: file.name, text };
+    }),
   );
 function onFiles(id: string, use: (chosen: File[]) => Promise<void>) {
   const input = byId<HTMLInputElement>(id);
-  input.addEventListener("change", () =>
+  input.addEventListener("change", () => {
+    const given = [...(input.files ?? [])];
+    // So that the same file can be chosen again.
+    input.value = "";
     attempt(async () => {
-      const chosen = await chosenFiles(input);
-      // So that the same file can be chosen again.
-      input.value = "";
+      const chosen = await textsOf(given);
       if (chosen.length > 0) await use(chosen);
-    }),
-  );
+    });
+  });
 }
 onFiles("files", async (chosen) => {
   const next = await ask<Read>("/api/read", { files: chosen });
@@ -716,6 +764,7 @@ byId("export").addEventListener("click", () => {
     ],
   );
 });
+for (const type of ["input", "change"]) byId("try").addEventListener(type, () => forgetAnswer());
 byId("import").addEventListener("click", () => byId("files").click());
 byId("compare").addEventListener("click", () => byId("others").click());
 byId("source").addEventListener("click", () => showSource());

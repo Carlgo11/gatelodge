@@ -327,3 +327,33 @@ test("P2-2 every condition that can be written is read back", () => {
     expect(write(operator, [...values])).toContain(values[0]);
   expect(() => write("noneOf", ["XX", "SE"], "country.code")).toThrow("XX");
 });
+
+test("P2-3 comments go with the rule or the condition they are about, or the change is refused", () => {
+  const rule = (action: string, note: string) =>
+    `    # ${note}\n${ruleText(`      condition:\n        match:\n          expr: '"${action}" in request.principal.attr.actionsHere'\n`).replace("open", action)}`;
+  const two = policy(rule("open", "For everyone.") + rule("close", "For the office."));
+  const [left] = changeDraft(
+    files(two),
+    { type: "remove", file: "application.yaml", index: 1 },
+    catalog,
+  );
+  expect(left?.text).toContain("# For everyone.");
+  expect(left?.text).not.toContain("# For the office.");
+
+  const country = (code: string, note: string) =>
+    `              # ${note}\n              - expr: '${S}.country.code == "${code}"'\n`;
+  const notes = policy(
+    ruleText(
+      `      condition:\n        match:\n          all:\n            of:\n              - expr: ${GRANT}\n${country("SE", "About SE.")}${country("NO", "About NO.")}`,
+    ),
+  );
+  // Both are gone and one is new, so nobody knows which note belongs to it.
+  expect(() =>
+    change(notes, (rules) => {
+      const all = rules.flatMap(({ when }) => when);
+      for (const [at, one] of all.entries())
+        if (one.type === "condition") one.condition.values = [["DK", "FI"][at] ?? ""];
+      expect(all).toHaveLength(2);
+    }),
+  ).toThrow("comment");
+});

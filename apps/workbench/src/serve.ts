@@ -27,6 +27,7 @@ export async function serve(path: string): Promise<void> {
   const log = (line: object) => console.log(JSON.stringify(line));
   const app = createWorkspace({
     brand: await loadBrand(config.branding),
+    origin: new URL(config.origin).origin,
     catalog: parseCatalog(await Bun.file(config.catalogFile).text()),
     script,
     clock: Date.now,

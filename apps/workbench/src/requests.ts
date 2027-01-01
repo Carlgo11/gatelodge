@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPlain } from "../../iam/src/plain.ts";
 import { OPERATORS, type Operator } from "../../iam/src/selectors.ts";
 import { question } from "./files.ts";
 import type { Node } from "./rules.ts";
@@ -48,7 +49,7 @@ const change = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("remove"), file: word, index: z.int().min(0) }),
 ]);
 const own = z.strictObject({
-  name: z.string().trim().min(1).max(200),
+  name: z.string().trim().min(1).max(200).refine(isPlain),
   question,
   expected: z.enum(["allow", "step_up", "deny"]),
 });

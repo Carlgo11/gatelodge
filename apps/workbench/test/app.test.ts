@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SignInFailed } from "../../demo/src/relying-party.ts";
 import { brandingSchema, loadBrand } from "../../iam/src/web/branding.ts";
@@ -11,16 +13,18 @@ const example = await Bun.file(
 const files = [{ name: "application.yaml", text: example }];
 const brand = await loadBrand(brandingSchema.parse({}));
 
-function start({ hangs = false } = {}) {
+function start({ hangs = false, milliseconds = 0 } = {}) {
   let now = Date.parse("2030-01-02T12:00:00Z");
   const lines: object[] = [];
   const app = createWorkspace({
     brand,
+    origin: "https://policies.example.test",
     catalog,
     script: "",
     clock: () => now,
     log: (line) => lines.push(line),
     limits: { command: hangs ? ["sh", "-c", "sleep 30"] : ["/nonexistent"], milliseconds: 200 },
+    ...(milliseconds ? { milliseconds } : {}),
     party: {
       begin: async () => ({ url: "https://issuer.example.test/", transaction: {} }),
       finish: async (query: string) => {
@@ -47,10 +51,15 @@ function start({ hangs = false } = {}) {
       transaction,
     };
   };
-  const post = (path: string, body: unknown, { cookie = "", csrf = "" } = {}) =>
+  const post = (
+    path: string,
+    body: unknown,
+    { cookie = "", csrf = "" } = {},
+    origin = "https://policies.example.test",
+  ) =>
     app.request(path, {
       method: "POST",
-      headers: { cookie, "x-csrf-token": csrf, "content-type": "application/json" },
+      headers: { cookie, origin, "x-csrf-token": csrf, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
   return { app, signIn, post, lines, pass: (ms: number) => (now += ms) };
@@ -87,9 +96,9 @@ test("P3-1 a request needs the token of the page, and a session ends after an ho
 
 test("P3-1 an answer of the issuer works once, and a refusal starts nothing", async () => {
   const { app, signIn } = start();
-  const { transaction } = await signIn();
-  const again = await app.request("/auth/callback?code=x", { headers: { cookie: transaction } });
-  expect(again.status).toBe(400);
+  await signIn();
+  // The browser no longer has it, and the code works once at the issuer.
+  expect((await app.request("/auth/callback?code=x")).status).toBe(400);
   const begun = await app.request("/auth/login");
   const cookie = begun.headers.getSetCookie()[0]?.split(";")[0] ?? "";
   const refused = await app.request("/auth/callback?bad", { headers: { cookie } });
@@ -149,13 +158,85 @@ test("P3-5 too much is refused, and what cannot be simulated is no decision", as
 
 test("P3-5 only some simulations run at once, and the others are told to wait", async () => {
   const { signIn, post } = start({ hangs: true });
-  const session = await signIn();
+  const people = await Promise.all(Array.from({ length: 6 }, signIn));
   const all = await Promise.all(
-    Array.from({ length: 12 }, () => post("/api/check", { files }, session)),
+    people.flatMap((one) => [1, 2, 3].map(() => post("/api/check", { files }, one))),
   );
   const states = all.map(({ status }) => status);
+  // Two for each person, and eight for all of them.
+  expect(states.slice(0, 3)).toEqual([200, 200, 503]);
   expect(states.filter((one) => one === 200)).toHaveLength(8);
-  expect(states.filter((one) => one === 503)).toHaveLength(4);
+});
+
+const temporary = async () =>
+  (await readdir(tmpdir())).filter((name) => /^(workspace|workbench)-/.test(name)).sort();
+test("P3-5 and P3-6 work that takes too long ends with all it started, and leaves nothing", async () => {
+  const { signIn, post } = start({ hangs: true, milliseconds: 300 });
+  const before = await temporary();
+  const session = await signIn();
+  const begun = performance.now();
+  const answer = await (await post("/api/read", { files: slow() }, session)).json();
+  expect(answer).toEqual({ refused: expect.stringContaining("was stopped") });
+  expect(performance.now() - begun).toBeLessThan(3000);
+  expect(await temporary()).toEqual(before);
+});
+/** Files that take long to read: many parts that could belong together. */
+const slow = () =>
+  Array.from({ length: 10 }, (_, at) => ({
+    name: `slow${at}.yaml`,
+    text: `apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: a_1
+  resource: kind${at}
+  rules:
+${`    - actions: [open]
+      effect: EFFECT_ALLOW
+      roles: [authenticated]
+      condition: { match: { expr: '${Array(400).fill("a").join("||")}' } }
+`.repeat(40)}`,
+  }));
+
+test("P3-5 while one person's files are read, the service answers others", async () => {
+  const { app, signIn, post } = start({ milliseconds: 2000 });
+  const session = await signIn();
+  const reading = post("/api/read", { files: slow() }, session);
+  let longest = 0;
+  for (let n = 0; n < 20; n++) {
+    const begun = performance.now();
+    expect((await app.request("/health")).status).toBe(200);
+    longest = Math.max(longest, performance.now() - begun);
+    await Bun.sleep(25);
+  }
+  expect(longest).toBeLessThan(500);
+  await reading;
+});
+
+test("P3-5 conditions deep inside each other need no more than others", async () => {
+  const { signIn, post } = start();
+  const session = await signIn();
+  const { page } = await (await post("/api/read", { files }, session)).json();
+  const [{ rules, kind, actions }] = page.blocks;
+  let deep: object = rules[0].when[0];
+  for (let n = 0; n < 30; n++) deep = { type: n % 2 ? "any" : "all", of: [deep, rules[0].when[0]] };
+  const wanted = [{ ...rules[0], when: [...rules[0].when, deep] }];
+  const change = { type: "rules", kind, action: actions[0], rules: wanted };
+  const answer = await (await post("/api/change", { files, change }, session)).json();
+  expect(JSON.stringify(answer)).not.toContain("was stopped");
+});
+
+test("P3-1 others can begin any number of sign-ins, and a request needs the page's own origin", async () => {
+  const { app, signIn, post } = start();
+  const begun = await app.request("/auth/login");
+  const cookie = begun.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+  for (let n = 0; n < 1100; n++) await app.request("/auth/login");
+  const done = await app.request("/auth/callback?code=x", { headers: { cookie } });
+  expect(done.status).toBe(302);
+  const forged = cookie.slice(0, -4) + (cookie.endsWith("AAAA") ? "BBBB" : "AAAA");
+  const refused = await app.request("/auth/callback?code=x", { headers: { cookie: forged } });
+  expect(refused.status).toBe(400);
+  const session = await signIn();
+  for (const origin of ["https://evil.example", ""])
+    expect((await post("/api/read", { files }, session, origin)).status, origin).toBe(403);
 });
 
 test("P3-6 the log names routes, and nothing of a draft", async () => {
