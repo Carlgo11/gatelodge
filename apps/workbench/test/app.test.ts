@@ -31,7 +31,7 @@ function start({ hangs = false, milliseconds = 0 } = {}) {
     party: {
       begin: async () => ({ url: "https://issuer.example.test/", transaction: {} }),
       finish: async (query: string) => {
-        if (query.includes("bad")) throw new SignInFailed("access_denied");
+        if (new URLSearchParams(query).has("bad")) throw new SignInFailed("access_denied");
         const subject = new URLSearchParams(query).get("who") ?? "someone";
         return { subject, reference: "r".repeat(43), about: {} };
       },
