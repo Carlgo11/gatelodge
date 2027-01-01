@@ -7,6 +7,8 @@
 !apps/iam/src
 !apps/ssoctl/src
 !apps/workbench/src
+# How the policy workspace signs people in.
+!apps/demo/src/relying-party.ts
 !policies
 !deploy/dev/postgres/init.sh
 !deploy/dev/compose.yml

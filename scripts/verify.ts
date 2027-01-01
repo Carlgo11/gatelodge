@@ -19,7 +19,7 @@ const lanes = [
   ["test:db"],
   ["test:integration", "test:restore", "test:evaluate"],
   ["test:e2e"],
-  ["test:login", "test:sso", "test:keys"],
+  ["test:login", "test:sso", "test:keys", "test:workspace"],
   ["audit"],
 ];
 const images = new Set(

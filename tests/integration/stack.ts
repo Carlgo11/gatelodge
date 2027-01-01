@@ -99,7 +99,13 @@ export async function restartIam(
 
 /** Runs the callback against a fresh stack and always tears it down. */
 export async function withStack<T>(
-  options: { files: string[]; services: string[]; migrate?: boolean },
+  options: {
+    files: string[];
+    services: string[];
+    migrate?: boolean;
+    /** Adds files of its own before anything starts. */
+    prepare?: (stack: Stack) => Promise<void>;
+  },
   use: (stack: Stack) => Promise<T>,
 ): Promise<T> {
   const project = `sso-it-${crypto.randomUUID().slice(0, 8)}`;
@@ -109,6 +115,7 @@ export async function withStack<T>(
   try {
     const made = await run(["deploy/dev/generate.sh", stack.generated]);
     if (made.code !== 0) throw new Error(`generate.sh failed: ${made.stderr}`);
+    await options.prepare?.(stack);
     const up = await compose(
       stack,
       "up",

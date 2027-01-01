@@ -1,0 +1,25 @@
+# The policy workspace in the place of the second demo application. Paths resolve from deploy/dev.
+services:
+  other:
+    image: sso-workspace:local
+    build: { context: ../.., dockerfile: apps/workbench/Dockerfile }
+    user: "65532:65532"
+    command: !override [serve, /run/workspace/config.json]
+    # It needs memory for the drafts it asks Cerbos about, and nothing else.
+    tmpfs: [/tmp]
+    environment: !override
+      NODE_EXTRA_CA_CERTS: /run/workspace/public-ca.pem
+    volumes: !override
+      - ${SSO_GENERATED:?}/workspace.json:/run/workspace/config.json:ro
+      - ${SSO_GENERATED:?}/catalog.json:/run/workspace/catalog.json:ro
+      - ${SSO_GENERATED:?}/clients/other:/run/workspace/client-secret:ro
+      - ${SSO_GENERATED:?}/public/ca.pem:/run/workspace/public-ca.pem:ro
+    networks: !override
+      apps: {}
+      demo-front: { aliases: [other-app] }
+  edge:
+    volumes:
+      - ${SSO_GENERATED:?}/edge-workspace.conf:/etc/nginx/conf.d/demo.conf:ro
+  browser:
+    volumes:
+      - ../../examples/policies:/repo/examples/policies:ro

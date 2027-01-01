@@ -22,6 +22,7 @@
     "test:render": "bun test --concurrent --timeout 60000 ./tests/chart",
     "test:ssoctl": "bun tests/ssoctl/run.ts",
     "test:sso": "bun tests/e2e/sso/run.ts",
+    "test:workspace": "bun tests/e2e/workspace/run.ts",
     "test:keys": "bun tests/e2e/keys/run.ts",
     "test:restore": "bun tests/e2e/restore/run.ts",
     "test:evaluate": "bun tests/evaluate/run.ts"

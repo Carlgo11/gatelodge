@@ -6,7 +6,7 @@ COPY apps/iam/package.json apps/iam/
 COPY apps/demo/package.json apps/demo/
 COPY apps/ssoctl/package.json apps/ssoctl/
 COPY apps/workbench/package.json apps/workbench/
-RUN bun install --frozen-lockfile --production --ignore-scripts --filter @gatelodge/iam --filter @gatelodge/workbench
+RUN bun install --frozen-lockfile --production --ignore-scripts --filter @gatelodge/iam --filter @gatelodge/demo --filter @gatelodge/workbench
 
 # The same version as in the chart, so that it decides the same.
 FROM cerbos/cerbos:0.58.0@sha256:ef8fcc8b7a1b67fab17023113947b8f549a6225abca6cd693725242ad09322b4 AS cerbos
@@ -17,6 +17,8 @@ COPY --from=dependencies /app /app
 COPY --from=cerbos /cerbos /usr/local/bin/cerbos
 COPY LICENSE ./
 COPY apps/iam/src apps/iam/src
+# It signs people in the way the demo shows.
+COPY apps/demo/src/relying-party.ts apps/demo/src/
 COPY apps/workbench/src apps/workbench/src
 # Otherwise Bun would take settings, and programs to run first, from the folder it is started in.
 RUN ["bun", "-e", "await Bun.write('/app/bunfig.toml', '')"]

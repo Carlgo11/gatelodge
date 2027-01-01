@@ -33,6 +33,7 @@ jobs:
           - test:e2e
           - test:login
           - test:sso
+          - test:workspace
           - test:keys
           - test:restore
           - test:evaluate

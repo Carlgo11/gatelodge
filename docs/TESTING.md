@@ -15,6 +15,7 @@ Start with a test that fails for the right reason, then make it pass. Test the d
 | `bun run test:e2e` | How the pinned Hydra behaves, with a stand-in for the login service. Repeat it before changing Hydra's version | Yes |
 | `bun run test:login` | Owner bootstrap, passkey replacement and offline recovery in a browser | Yes |
 | `bun run test:sso` | Sign-in to two demo applications and the portal in a browser, with every real service | Yes |
+| `bun run test:workspace` | The policy workspace in its image: sign-in with the real login service, building, trying, importing and exporting policies in a browser, with the keyboard and on a phone | Yes |
 | `bun run test:keys` | Rotates the issuer's signing keys under open sessions, and recovers an owner with the issuer stopped. Takes about four minutes | Yes |
 | `bun run test:restore` | Restores both databases from a backup under a running installation, and makes the result safe to open | Yes |
 | `bun run test:render` | The rendered Helm chart and its nginx, without a cluster | Yes |

@@ -23,7 +23,7 @@ Packing writes a version into every file. It is the name you give and a digest o
 
 ## Check a change before you pack it
 
-The policy workspace is a program of its own, without a page so far. It runs Cerbos itself, needs no network, and knows nothing of your installation but the two files you give it. No image of it is published yet, so build it. In the folder of this repository:
+The policy workspace is a program of its own, for a terminal and for CI, and [with a page](#with-a-page). It runs Cerbos itself, needs no network, and knows nothing of your installation but the two files you give it. No image of it is published yet, so build it. In the folder of this repository:
 
 ```sh
 docker build -t gatelodge-workbench -f apps/workbench/Dockerfile .
@@ -40,6 +40,33 @@ workbench compare old-policies my-policies catalog.json
 - `try FOLDER CATALOG QUESTION` decides one question from a JSON file, in the form that the login service asks it.
 
 Rules and expressions that it cannot put into words are left as they are, and both `check` and `compare` name them in a warning. For those it only looks whether a missing signal lets someone in. A comment goes with the condition it belongs to if that is removed. If a change would lose another one, it is refused.
+
+### With a page
+
+The same image serves a page where people write rules without knowing the format, try requests, keep test cases, compare and export. **Nothing in it changes the policies in use.** It has no way to them, and what it exports is a file to review and deploy like any other. It is optional, and the chart does not install it.
+
+1. Register it like any [application](applications.md), for example as `policies`, with the callback `https://policies.example.com/auth/callback`. Whoever gets access to it may write drafts, and learns the names of applications, resources and signals in the catalog.
+2. Write its settings. All files have to be readable for user 65532.
+
+   ```json
+   {
+     "origin": "https://policies.example.com",
+     "issuer": "https://issuer.example.com",
+     "clientId": "policies",
+     "clientSecretFile": "/run/workspace/client-secret",
+     "catalogFile": "/run/workspace/catalog.json"
+   }
+   ```
+
+3. Start it behind a proxy with TLS that lets requests of 2 MB through. It listens on port 3000 and needs to reach the issuer, and nothing else.
+
+   ```sh
+   docker run -d --name policy-workspace --read-only --tmpfs /tmp --cap-drop ALL --memory 1g -v "$PWD/workspace:/run/workspace:ro" -p 127.0.0.1:3000:3000 gatelodge-workbench serve /run/workspace/config.json
+   ```
+
+- A draft is only in the open page. The server keeps none and logs none, and the page warns before it is left with changes that were not exported.
+- A sign-in lasts an hour, because the workspace cannot ask whether the access still holds. The draft stays in the page while you sign in again. **Someone whose access you take away can go on until then**, with drafts only.
+- Write a new catalog and restart it after you change applications, resources or signals.
 
 ## Without `ssoctl`
 
