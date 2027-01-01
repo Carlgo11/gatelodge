@@ -47,6 +47,12 @@ function parsePolicy(policy: ApplicationPolicy) {
  */
 const nonceSchema = z.enum(["required", "optional"]);
 type Nonce = z.infer<typeof nonceSchema>;
+/**
+ * How often a code challenge works in an application without a nonce: once, or again within the one
+ * sign-in to this service that used it first.
+ */
+const challengeSchema = z.enum(["once", "session"]);
+type Challenge = z.infer<typeof challengeSchema>;
 
 /** The portal takes passkeys only and has nothing of its own that a group could be given. */
 function requireAdministrationRules(clientId: string, methods: readonly MethodId[], extras = 0) {
@@ -54,8 +60,8 @@ function requireAdministrationRules(clientId: string, methods: readonly MethodId
     throw new Refused("invalid_input");
 }
 
-const summary = (policy: object, nonce: Nonce, claims: Claims) =>
-  Object.entries({ ...policy, nonce, claims: describeClaims(claims) }).map(
+const summary = (policy: object, nonce: Nonce, challenge: Challenge, claims: Claims) =>
+  Object.entries({ ...policy, nonce, challenge, claims: describeClaims(claims) }).map(
     ([name, value]) => `${name}=${value}`,
   );
 
@@ -82,6 +88,7 @@ export async function register(
   const extras = definition.resources.length + Object.keys(definition.actions).length;
   requireAdministrationRules(definition.clientId, policy.methods, extras);
   const nonce = nonceSchema.parse(definition.nonce ?? "required");
+  const challenge = challengeSchema.parse(definition.challenge ?? "once");
   const claims = claimsSchema.parse(definition.claims ?? {});
   await lockAdministration(tx);
   const now = runtime.now();
@@ -93,10 +100,10 @@ export async function register(
     throw new Refused("invalid_input");
   const id = crypto.randomUUID();
   await tx`INSERT INTO iam.applications (id, client_id, name, session_absolute_minutes,
-          session_idle_minutes, max_authentication_age_minutes, allowed_methods, requires_device_evidence, nonce, claims, created_at)
+          session_idle_minutes, max_authentication_age_minutes, allowed_methods, requires_device_evidence, nonce, challenge, claims, created_at)
         VALUES (${id}, ${definition.clientId}, ${definition.name}, ${policy.absoluteMinutes},
           ${policy.idleMinutes}, ${policy.maxAuthenticationAgeMinutes}, ${tx.array(policy.methods, "text")},
-          ${policy.requiresDeviceEvidence}, ${nonce}, ${JSON.stringify(claims)}::text::jsonb, ${now})`;
+          ${policy.requiresDeviceEvidence}, ${nonce}, ${challenge}, ${JSON.stringify(claims)}::text::jsonb, ${now})`;
   for (const [kind, actions] of Object.entries(definition.actions))
     for (const action of actions)
       await tx`INSERT INTO iam.permissions (key, kind, action)
@@ -115,7 +122,7 @@ export async function register(
     at: now,
     ...REGISTERED,
     targetId: id,
-    details: { policy: summary(policy, nonce, claims) },
+    details: { policy: summary(policy, nonce, challenge, claims) },
   });
   return { id, admission, resources };
 }
@@ -143,7 +150,11 @@ export async function changePolicy(
   clientId: string,
   policy: ApplicationPolicy,
   /** They stay as they are unless given. */
-  { nonce = null, claims = null }: { nonce?: Nonce | null; claims?: Claims | null } = {},
+  {
+    nonce = null,
+    challenge = null,
+    claims = null,
+  }: { nonce?: Nonce | null; challenge?: Challenge | null; claims?: Claims | null } = {},
 ): Promise<void> {
   const next = parsePolicy(policy);
   requireAdministrationRules(clientId, next.methods);
@@ -154,8 +165,9 @@ export async function changePolicy(
           session_absolute_minutes = ${next.absoluteMinutes}, session_idle_minutes = ${next.idleMinutes},
           max_authentication_age_minutes = ${next.maxAuthenticationAgeMinutes}, allowed_methods = ${tx.array(next.methods, "text")},
           requires_device_evidence = ${next.requiresDeviceEvidence}, nonce = coalesce(${nonce}, nonce),
+          challenge = coalesce(${challenge}, challenge),
           claims = coalesce(${claims && JSON.stringify(claims)}::text::jsonb, claims)
-        WHERE client_id = ${clientId} RETURNING id, nonce, claims`;
+        WHERE client_id = ${clientId} RETURNING id, nonce, challenge, claims`;
   if (!changed) throw new Refused("not_found");
   await tx`UPDATE iam.rp_sessions r SET absolute_expires_at = l.absolute, idle_expires_at = l.idle
         FROM (SELECT id, least(absolute_expires_at, created_at + make_interval(mins => ${next.absoluteMinutes}::int)) AS absolute,
@@ -175,7 +187,7 @@ export async function changePolicy(
     at,
     ...POLICY_CHANGED,
     targetId: changed.id,
-    details: { policy: summary(next, changed.nonce, changed.claims) },
+    details: { policy: summary(next, changed.nonce, changed.challenge, changed.claims) },
   });
 }
 
@@ -189,6 +201,7 @@ const entrySchema = z.strictObject({
   name: z.string().min(1).max(200).refine(isPlain, HIDDEN),
   policy: policySchema.prefault({}),
   nonce: nonceSchema.default("required"),
+  challenge: challengeSchema.default("once"),
   /** What the ID token says about a person beyond their ID. */
   claims: claimsSchema.default({}),
   resources: z.array(
@@ -276,7 +289,7 @@ export function checkCatalog(
   const isOpen = ({ state }: CatalogEntry) => state === "enabled";
   // Those that are open come first, so that a closed one is never in the way of them.
   const inOrder = [...entries.filter(isOpen), ...entries.filter((entry) => !isOpen(entry))];
-  for (const { clientId, state, policy, nonce, claims, resources, actions } of inOrder) {
+  for (const { clientId, state, policy, nonce, challenge, claims, resources, actions } of inOrder) {
     const between = state === "enabled" ? problems : held;
     // One that is closed stops nobody. To open it, this has to be right again.
     for (const method of policy.methods)
@@ -286,6 +299,8 @@ export function checkCatalog(
       wrong(clientId, ["policy", "methods"], "the portal accepts passkeys only");
     if (clientId === ADMIN_CLIENT && nonce !== "required")
       wrong(clientId, ["nonce"], "the portal always needs a nonce");
+    if (challenge === "session" && nonce !== "optional")
+      wrong(clientId, ["challenge"], "session goes only with nonce: optional");
     if (clientId === ADMIN_CLIENT && Object.keys(claims).length > 0)
       wrong(clientId, ["claims"], "the portal gets none");
     const roles = resources.filter(({ kind }) => kind === ROLE.kind).length;
@@ -351,7 +366,8 @@ export async function compare(
     .map(({ path, message }) => ({ what: `${path.join(".")} ${message}`, refused: true }));
   const rules: Difference[] = [];
   const differs = (what: string, refused = false) => content.push({ what, refused });
-  const [row] = await tx`SELECT id, name, enabled, removed_at IS NOT NULL AS removed, nonce, claims,
+  const [row] =
+    await tx`SELECT id, name, enabled, removed_at IS NOT NULL AS removed, nonce, challenge, claims,
       session_absolute_minutes AS "absoluteMinutes", session_idle_minutes AS "idleMinutes",
       max_authentication_age_minutes AS "maxAuthenticationAgeMinutes", allowed_methods AS methods,
       requires_device_evidence AS "requiresDeviceEvidence"
@@ -397,7 +413,11 @@ export async function compare(
       if (!names.includes(action)) differs(`the action ${kind}.${action} ${leave}`, true);
   }
   if (row)
-    for (const [rule, wanted] of Object.entries({ ...entry.policy, nonce: entry.nonce }))
+    for (const [rule, wanted] of Object.entries({
+      ...entry.policy,
+      nonce: entry.nonce,
+      challenge: entry.challenge,
+    }))
       if (!Bun.deepEquals(row[rule], wanted))
         rules.push({ what: `${rule} changes from ${row[rule]} to ${wanted}`, refused: false });
   if (row && !Bun.deepEquals(row.claims, entry.claims)) {

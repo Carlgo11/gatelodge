@@ -14,7 +14,7 @@ IAM keeps everything in one PostgreSQL database, in the schema `iam`. It needs P
 | `ceremonies` | WebAuthn challenges as digests, what they are bound to, and when they were claimed, verified and spent. Each new attempt deletes up to ten that are older than an hour |
 | `authentication_events` | Who authenticated, when, with which credential and method. Immutable |
 | `sessions`, `rp_sessions`, `provider_sessions` | SSO sessions, application sessions, and which evidence stands behind each session at the issuer. Bearer secrets are stored only as digests |
-| `used_challenges` | For applications that may leave out the nonce: a digest of each code challenge that opened one, a digest of the consent request it answered, and the time. Nothing about people |
+| `used_challenges` | For applications that may leave out the nonce: a digest of each code challenge that opened one, a digest of the consent request it answered, and the time. Where one sign-in may use it again, the ID of that sign-in too. Otherwise nothing about people |
 | `groups`, `memberships`, `grants` | Groups are flat. One with a person instead of a name holds what only that person was given. Memberships and grants have a period, an actor and perhaps a reason. They are ended, never edited. Overlapping duplicates are refused |
 | `applications`, `resources`, `permissions` | The registry. Only the offline role writes it. An application is enabled, disabled or removed. Removed is final and keeps the row, so that nobody gets the client ID again |
 | `operations` | Changes an application asked a person to confirm, with the values shown |
@@ -39,8 +39,8 @@ Migration 0023 brought these rights, and no others:
 
 | Role | On | May |
 |---|---|---|
-| `iam_operator` | `applications.nonce` | Change it. Nothing on `used_challenges` |
-| `iam_runtime` | `applications.nonce` | Read it, as every column there |
+| `iam_operator` | `applications.nonce`, `applications.challenge` | Change them. Nothing on `used_challenges` |
+| `iam_runtime` | `applications.nonce`, `applications.challenge` | Read them, as every column there |
 | `iam_runtime` | `used_challenges` | Add rows, and read all but the time. The database sets the time. No changing or deleting |
 | `iam_worker` | `used_challenges` | Read the time, and delete rows older than 30 days |
 

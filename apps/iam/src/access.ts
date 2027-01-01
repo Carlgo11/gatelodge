@@ -596,7 +596,7 @@ export async function applyOperation(
   });
 }
 
-/** This application has used this code challenge before, in another request. */
+/** This application has used this code challenge before, in another request or sign-in. */
 export class RepeatedChallenge extends Error {
   override readonly name = "RepeatedChallenge";
 }
@@ -608,13 +608,20 @@ export interface Protection {
   /** The issuer's name for what it keeps of this sign-in, to delete it later. */
   consentId: string;
 }
-async function useOnce(tx: Tx, applicationId: string, { codeChallenge, request }: Protection) {
+async function useChallenge(
+  tx: Tx,
+  applicationId: string,
+  { codeChallenge, request }: Protection,
+  /** Where the same sign-in may use it again. A challenge that everybody shares still shows. */
+  sessionId: string | null,
+) {
   const [challenge, answered] = [digestOf(codeChallenge), digestOf(request)];
   // Waits for another request that is using it right now.
-  await tx`INSERT INTO iam.used_challenges (application_id, challenge_digest, request_digest)
-    VALUES (${applicationId}, ${challenge}, ${answered}) ON CONFLICT DO NOTHING`;
+  await tx`INSERT INTO iam.used_challenges (application_id, challenge_digest, request_digest, session_id)
+    VALUES (${applicationId}, ${challenge}, ${answered}, ${sessionId}) ON CONFLICT DO NOTHING`;
   const [mine] = await tx`SELECT 1 FROM iam.used_challenges WHERE application_id = ${applicationId}
-    AND challenge_digest = ${challenge} AND request_digest = ${answered}`;
+    AND challenge_digest = ${challenge} 
+      AND (request_digest = ${answered} OR session_id = ${sessionId}::uuid)`;
   if (!mine) throw new RepeatedChallenge();
 }
 
@@ -740,7 +747,7 @@ export async function openApplication(
     if (outcome !== "allow") return { decision: { id, outcome } };
     const [limits] =
       await tx`SELECT a.session_absolute_minutes AS absolute, a.session_idle_minutes AS idle,
-        a.max_authentication_age_minutes AS age, a.allowed_methods AS methods, a.nonce,
+        a.max_authentication_age_minutes AS age, a.allowed_methods AS methods, a.nonce, a.challenge,
         (SELECT to_jsonb(e) FROM iam.sessions s JOIN iam.authentication_events e
             ON e.id = coalesce(${eventId ?? null}::uuid, s.authentication_event_id) AND e.principal_id = s.principal_id
           WHERE s.id = ${session.id}) AS event,
@@ -768,8 +775,10 @@ export async function openApplication(
         ${earliest(after(at, limits.idle * MINUTE), absolute)}, ${absolute})`;
     // Last, so that only a sign-in that is complete uses it up, and nothing remains of one refused here.
     // With a nonce too, because whoever writes the link could add one to get around this.
-    if (protection && limits.nonce === "optional")
-      await useOnce(tx, admission.application_id, protection);
+    if (protection && limits.nonce === "optional") {
+      const again = limits.challenge === "session" ? session.id : null;
+      await useChallenge(tx, admission.application_id, protection, again);
+    }
     if (protection && names.length > 0)
       await enqueueLater(tx, at, session.expiresAt, {
         type: "consent.ended",

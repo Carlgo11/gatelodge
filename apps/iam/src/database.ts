@@ -62,7 +62,7 @@ const SERVICE_RIGHTS: Record<string, Rights> = {
     resources: true,
     rp_sessions: true,
     sessions: true,
-    used_challenges: ["application_id", "challenge_digest", "request_digest"],
+    used_challenges: ["application_id", "challenge_digest", "request_digest", "session_id"],
     policy_starts: true,
   },
   INSERT: {
@@ -93,7 +93,7 @@ const SERVICE_RIGHTS: Record<string, Rights> = {
     operations: true,
     idempotency: true,
     provider_sessions: true,
-    used_challenges: ["application_id", "challenge_digest", "request_digest"],
+    used_challenges: ["application_id", "challenge_digest", "request_digest", "session_id"],
     policy_starts: ["revision", "digest", "problem"],
   },
   UPDATE: {

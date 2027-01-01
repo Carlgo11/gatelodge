@@ -238,6 +238,8 @@ export const configurationPage = (
   if (client?.confirmed)
     facts.push(["Returns after a confirmation to", addresses([client.confirmed])]);
   facts.push(...rulesOf(app), ["Nonce", app.nonce === "required" ? "Required" : "Not needed"]);
+  if (app.challenge === "session")
+    facts.push(["Code challenge", "Can be repeated within one sign-in"]);
   if (!portal) facts.push(["Learns about people", describeLearned(app.claims)]);
   const applying = differences?.every(({ refused }) => !refused);
   return pageOf(

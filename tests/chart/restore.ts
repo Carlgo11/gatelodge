@@ -46,11 +46,11 @@ export async function replaceSigningKeys(cluster: Cluster) {
 const inDatabase = ["exec", "-n", "database", "deployment/postgres", "--"];
 /** From a version whose operator had no right to make a restored database safe. */
 export async function backUp(cluster: Cluster) {
-  const earlier = `REVOKE SELECT (credential_id), DELETE ON iam.password_secrets FROM iam_operator;
+  const earlier = `${(await undoSince("0024_removal.sql")).sql}
+    REVOKE SELECT (credential_id), DELETE ON iam.password_secrets FROM iam_operator;
     REVOKE UPDATE (revoked_at) ON iam.memberships, iam.rp_sessions FROM iam_operator;
     DROP TABLE iam.used_challenges; DROP FUNCTION iam.challenge_is_old(timestamptz);
     ALTER TABLE iam.applications DROP COLUMN nonce;
-    ${(await undoSince("0024_removal.sql")).sql}
     DELETE FROM public.iam_migrations WHERE name >= '0021';`;
   await psql(cluster, earlier, "iam");
   const dump = ["pg_dump", "-h", "127.0.0.1", "-U", "postgres", "-Fc", "-f"];

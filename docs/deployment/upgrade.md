@@ -121,4 +121,6 @@ helm rollback gatelodge 1 -n gatelodge --wait
 
 **`0028_dates.sql` can stay** when you go back. Its counters are larger, so programs that were connected before it fail until they restart. The upgrade restarts them, and for that moment sign-ins can fail.
 
+**`0029_challenges.sql` has to be undone** when you go back. First remove `challenge` from every application and register that.
+
 The database still lists that migration as applied, so an upgrade with the earlier version is refused, and one with the later version does not repeat it. Before you go forward again, run the whole migration file by hand as `iam_migrate`. If Hydra itself changed version, only the backup from before the upgrade brings it back.

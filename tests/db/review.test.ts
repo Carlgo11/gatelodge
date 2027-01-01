@@ -255,6 +255,7 @@ describe("the service refuses to start with", () => {
     "GRANT UPDATE (removed_at) ON iam.applications TO iam_runtime",
     "GRANT UPDATE (reason_code) ON iam.audit_events TO iam_runtime",
     "GRANT UPDATE (nonce) ON iam.applications TO iam_runtime",
+    "GRANT UPDATE (challenge) ON iam.applications TO iam_runtime",
     "GRANT INSERT (created_at) ON iam.used_challenges TO iam_runtime",
     "GRANT DELETE ON iam.used_challenges TO iam_runtime",
   ];

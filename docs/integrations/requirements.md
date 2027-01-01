@@ -37,8 +37,28 @@ Some applications never send a nonce, and a sign-in without one is refused with 
 - PKCE S256, exact callbacks, `state` and the client secret are required as before. A nonce that is sent must have at least 8 characters.
 - A completed sign-in cannot be repeated by going back or reloading its first address, also with a nonce. It is refused with `repeated_challenge`. Starting again in the application works.
 - The portal can never be such an exception.
+- An application that keeps the same challenge for a while needs [one more exception](#applications-that-repeat-a-code-challenge).
 
 **Never put a fixed nonce into an application's settings to get past this rule.** It satisfies the check, protects nothing and hides the problem.
+
+### Applications that repeat a code challenge
+
+Cloudflare Access, for one, sends no nonce and keeps one code challenge for as long as its own session in the browser lasts. Its first sign-in works, and the next ones are refused with `repeated_challenge`. For such an application only, add `challenge: session`:
+
+```yaml
+nonce: optional
+challenge: session
+```
+
+The same sign-in to this service can then use the challenge again in that application. Everyone else is still refused, and so is the same person after they signed out and in again, or in another browser. The default is `challenge: once`. Both changes [are registered](../administration/applications.md#register-a-change) and audited like the nonce. Without `nonce: optional` the setting is refused, so the portal can never have it.
+
+**What it costs.** It relies on the application giving each browser a challenge of its own. Then a stolen code is of use only in the browser session that holds the matching verifier. PKCE, `state`, exact callbacks, the client secret and the one minute that a code lives stay as they are. What gets weaker is how soon a mistake shows: an application that sends everybody the same challenge is found at the second sign-in to this service, not at the second sign-in to the application. Until then, somebody with a browser session there could use a code stolen from someone else.
+
+**What else was considered.** To allow it to one person for some hours would mean fewer refusals, but a challenge that everybody shares would stay hidden where only one person uses the application. To allow it always would hide it for good. To allow nothing keeps such applications out.
+
+**To take it back**, remove the line and register the change. Challenges work once again from the next sign-in. Those that were used before stay used.
+
+If such an application refuses someone after they signed out of this service, they have to sign out of the application too, or wait until it makes a new challenge.
 
 ## Limits of clients that only speak OIDC
 

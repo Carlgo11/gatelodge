@@ -69,6 +69,7 @@ const demo: ApplicationDetail = {
   verifiedMinutes: null,
   needsDevice: false,
   nonce: "required",
+  challenge: "once",
   claims: {},
   groups: [],
   people: [],

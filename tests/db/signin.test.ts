@@ -632,11 +632,17 @@ describe("O02 O03 admission at consent", () => {
   });
 });
 
-/** Registers both applications again, with this for the nonce of Demo. */
-const demoNonce = (nonce?: "required" | "optional") => {
+/** Registers both applications again, with this for the nonce and the code challenges of Demo. */
+const demoNonce = (nonce?: "required" | "optional", challenge?: "once" | "session") => {
   const project = (key: string) => ({ kind: "project", key, label: key });
   const actions = { project: ["read", "deploy"] };
-  const listed = { clientId: "demo", name: "Demo", actions, ...(nonce ? { nonce } : {}) };
+  const listed = {
+    clientId: "demo",
+    name: "Demo",
+    actions,
+    ...(nonce ? { nonce } : {}),
+    ...(challenge ? { challenge } : {}),
+  };
   return applyCatalog(db.operator, configuredApplications({ clients: config.clients }), [
     { ...listed, resources: [project("staging"), project("production")] },
     { clientId: "other", name: "Other", resources: [project("elsewhere")], actions },
@@ -857,6 +863,57 @@ describe("O06 a code challenge that is used again", () => {
     await consent({ requestUrl: again.href });
     expect(issuer.last?.verdict).toBe("consent accepted");
     expect(await count("used_challenges")).toBe(1);
+  });
+
+  describe("where the catalog lets one sign-in use it again", () => {
+    beforeEach(() => demoNonce("optional", "session"));
+
+    test("the same sign-in may, each time with a session of its own, and a silent request too", async () => {
+      for (const change of [{}, { state: "another-state" }, { prompt: "none" }]) {
+        await consent(without("a", change as Record<string, string>));
+        expect(issuer.last?.verdict).toBe("consent accepted");
+      }
+      expect(await count("rp_sessions")).toBe(3);
+      expect(await count("used_challenges")).toBe(1);
+      await Promise.all(Array.from({ length: 6 }, () => consent(without("b"))));
+      expect(issuer.settled.slice(-6).map(({ verdict }) => verdict)).toEqual(
+        Array(6).fill("consent accepted"),
+      );
+    });
+
+    test("another sign-in may not, of the same person or of somebody else", async () => {
+      await consent(without("a"));
+      await w.group("bosses", [["application.open", w.demo.admission]], [[w.boss.id]]);
+      for (const key of [w.robin.key, w.boss.key]) {
+        browser.cookies.clear();
+        await signIn(key, without("a"));
+        await consent(without("a"));
+        expect(issuer.last).toEqual(REPEATED);
+      }
+      expect(reasons().map((line) => line.signInRefused)).toEqual(
+        Array(2).fill("repeated_challenge"),
+      );
+      expect(await count("rp_sessions")).toBe(1);
+    });
+
+    test("only in that application, and only for as long as the catalog says so", async () => {
+      await w.group("others", [["application.open", w.other.admission]], [[w.robin.id]]);
+      await db.root`UPDATE iam.applications SET nonce = 'optional' WHERE client_id = 'other'`;
+      const redirect_uri = "https://other.example.test/auth/callback";
+      const other = { clientId: "other", ...without("a", { client_id: "other", redirect_uri }) };
+      await consent(other);
+      await consent(other);
+      expect(issuer.last).toEqual(REPEATED);
+      await consent(without("a"));
+      await demoNonce("optional");
+      await consent(without("a"));
+      expect(issuer.last).toEqual(REPEATED);
+      // One that was used while the rule was strict belongs to no sign-in.
+      await consent(without("b"));
+      await demoNonce("optional", "session");
+      await consent(without("b"));
+      expect(issuer.last).toEqual(REPEATED);
+    });
   });
 
   test("of two tabs with the same request, one gets in", async () => {

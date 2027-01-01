@@ -471,7 +471,7 @@ const inFile = (id: string, more?: object) =>
   JSON.stringify({ applications: { [id]: oneApplication(id, more) } });
 test("U1-2 each application has a file of its own, in any order", async () => {
   const render = await filesOf({
-    "wiki.yaml": inFile("wiki", { nonce: "optional" }),
+    "wiki.yaml": inFile("wiki", { nonce: "optional", challenge: "session" }),
     "git.yaml": inFile("git"),
   });
   const [one, other] = await Promise.all([
@@ -489,11 +489,11 @@ test("U1-2 each application has a file of its own, in any order", async () => {
     callbacks: ["https://git.example.test/cb"],
   } as never);
   const catalog = JSON.parse(data["applications.json"] ?? "") as Record<string, unknown>[];
-  expect(catalog.map(({ clientId, nonce }) => [clientId, nonce])).toEqual([
-    ["admin", undefined],
-    ["demo", undefined],
-    ["git", undefined],
-    ["wiki", "optional"],
+  expect(catalog.map(({ clientId, nonce, challenge }) => [clientId, nonce, challenge])).toEqual([
+    ["admin", undefined, undefined],
+    ["demo", undefined, undefined],
+    ["git", undefined, undefined],
+    ["wiki", "optional", "session"],
   ]);
 });
 
@@ -835,6 +835,7 @@ const refused: [string, string[]][] = [
   ["the portal among the applications", ["--set-json", "applications.admin={}"]],
   ["a client ID that no address can hold", ["--set-json", `applications={"a b":{}}`]],
   ["another word for a nonce", ["--set", "applications.demo.nonce=never"]],
+  ["another word for a challenge", ["--set", "applications.demo.challenge=always"]],
   ["a client ID inside the entry", ["--set", "applications.demo.clientId=demo"]],
   ["an unknown setting", ["--set", "databse.host=x"]],
   ["an unknown setting further in", ["--set", "edge.service.typo=x"]],

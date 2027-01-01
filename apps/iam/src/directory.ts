@@ -570,6 +570,7 @@ export interface ApplicationDetail extends Omit<ApplicationRow, "people" | "kept
   verifiedMinutes: number | null;
   needsDevice: boolean;
   nonce: string;
+  challenge: string;
   claims: Claims;
   /** `all` is what a group gives in every application. */
   groups: (Holder & { label: string; all: PolicyRight[] })[];
@@ -599,7 +600,7 @@ export const showApplication = (
         ${opened(tx, context)} AS enabled,
         allowed_methods AS methods, session_absolute_minutes AS "absoluteMinutes",
         session_idle_minutes AS "idleMinutes", max_authentication_age_minutes AS "verifiedMinutes",
-        requires_device_evidence AS "needsDevice", nonce, claims
+        requires_device_evidence AS "needsDevice", nonce, challenge, claims
         FROM iam.applications a
         WHERE client_id = ${clientId} AND removed_at IS NULL`;
     if (!found) throw new Refused("not_found");

@@ -412,6 +412,32 @@ describe("the application catalog", () => {
     expect((await last()).policy).toContain("nonce=optional");
   });
 
+  test("O06 only the catalog lets a sign-in repeat a challenge, and only without a nonce", async () => {
+    const both = (change: object) => [entry("demo", change), entry("other")];
+    const last = async () =>
+      (
+        await db.root`SELECT details->'policy' AS policy FROM iam.audit_events
+          ORDER BY sequence DESC LIMIT 1`
+      )[0].policy;
+    const wanted = { nonce: "optional", challenge: "session" };
+    expect(await apply(both(wanted))).toEqual(["policy changed", "unchanged"]);
+    expect(await last()).toContain("challenge=session");
+    expect(await apply(both(wanted))).toEqual(["unchanged", "unchanged"]);
+    await registry.setApplicationPolicy(db.operator, "demo", DEMO);
+    expect(await last()).toContain("challenge=session");
+    const refused = "demo: challenge session goes only with nonce: optional";
+    expect(await apply(both({ challenge: "session" }))).toContain(refused);
+    expect(await apply(both({}))).toEqual(["policy changed", "unchanged"]);
+    expect(await last()).toContain("challenge=once");
+    for (const sql of [db.root, db.operator.sql])
+      await expect(
+        sql`UPDATE iam.applications SET challenge = 'session' WHERE nonce = 'required'`,
+      ).rejects.toThrow("repeated_only_without_nonce");
+    await expect(db.runtime.sql`UPDATE iam.applications SET challenge = 'session'`).rejects.toThrow(
+      "permission denied",
+    );
+  });
+
   test("O05 the portal always has to send a nonce", async () => {
     const portal = (change: object = {}) => ({ ...PORTAL, ...change });
     const configured = ["demo", "other", "admin"];

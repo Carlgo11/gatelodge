@@ -79,6 +79,18 @@ test("O05 an application may leave out the nonce, but never the portal", () => {
   ]);
 });
 
+test("O06 a sign-in may repeat a challenge only where the nonce is optional, so never the portal's", () => {
+  expect(check(catalog({ nonce: "optional", challenge: "session" }))).toEqual([]);
+  const applications = [{ ...portal, challenge: "session" }, entry("wiki")];
+  expect(check(settings({}, { applications }))).toEqual([
+    {
+      level: "wrong",
+      where: "portal.challenge",
+      message: "session goes only with nonce: optional",
+    },
+  ]);
+});
+
 const project = { kind: "project", key: "a", label: "A" };
 const id = "5a5a5a5a-0000-4000-8000-000000000001";
 /** Everything that stops the login service from starting, and the setting to look at. */

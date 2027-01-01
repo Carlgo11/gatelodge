@@ -790,6 +790,7 @@ test("an installation without states goes through the new migration, and registe
     "0026_policy_history.sql",
     "0027_claims.sql",
     "0028_dates.sql",
+    "0029_challenges.sql",
   ];
   for (const name of newer.toReversed()) await db.root.unsafe(await undoOf(name));
   // Whoever turned the portal off meant it.
@@ -797,7 +798,7 @@ test("an installation without states goes through the new migration, and registe
   // It is as it was: nothing of the new version is left in the way.
   await grantAgain(db.runtime.sql, team.groupId, w.production);
   const pending = await readStatus(db.operator, MIGRATIONS);
-  expect(pending.pendingMigrations).toBe(5);
+  expect(pending.pendingMigrations).toBe(6);
   const contents = async () => {
     const rows = await db.root`SELECT client_id, enabled, name FROM iam.applications ORDER BY 1`;
     const [counts] = await db.root`SELECT (SELECT count(*)::int FROM iam.grants) AS grants,

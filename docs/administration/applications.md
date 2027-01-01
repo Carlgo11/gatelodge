@@ -26,6 +26,7 @@ applications:
 | `launch` | Where people open it from their list. On a host of one of the callbacks. Without it the application is listed without a link |
 | `confirmed` | Where the browser returns after a [step-up](../integrations/check-api.md). On such a host too |
 | `nonce` | `required`, the default, or [`optional`](../integrations/requirements.md#applications-that-send-no-nonce) |
+| `challenge` | `once`, the default, or [`session`](../integrations/requirements.md#applications-that-repeat-a-code-challenge). Only with `nonce: optional` |
 | `claims` | What the ID token says beyond the person's ID. Nothing by default. [Names, addresses and roles](../integrations/claims.md) |
 | `resources`, `actions` | Only for applications that ask for [live checks](../integrations/check-api.md), or get [roles](../integrations/claims.md#roles) |
 | `state` | `enabled`, the default, [`disabled`](#turn-an-application-off) or [`removed`](#remove-an-application) |
@@ -53,7 +54,7 @@ Nothing is changed or stored, and it shows no secret. The answers stand in the a
 1. Change the file and [upgrade](../deployment/upgrade.md#upgrade) with the files of all applications. This also tells the issuer.
 2. Run `ssoctl app apply`. It shows what it will change and asks first. `ssoctl app plan` only shows it.
 
-Callbacks, `launch` and `confirmed` need only step 1. Shorter limits apply to open sessions at once, longer ones only to new sessions and later activity. A changed `nonce` or `claims` applies from the next sign-in.
+Callbacks, `launch` and `confirmed` need only step 1. Shorter limits apply to open sessions at once, longer ones only to new sessions and later activity. A changed `nonce`, `challenge` or `claims` applies from the next sign-in.
 
 Names and labels can change, and resources and actions can be added. Each application is changed completely or not at all.
 
