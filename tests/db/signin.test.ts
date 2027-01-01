@@ -102,6 +102,7 @@ class FakeIssuer implements Issuer {
     const challenge = `consent-${++this.count}`;
     const accepted = this.settled.findLast((entry) => entry.verdict === "login accepted");
     const base = {
+      id: `request-${this.count}`,
       clientId: "demo",
       requestUrl: authorization(),
       subject: String(accepted?.subject),

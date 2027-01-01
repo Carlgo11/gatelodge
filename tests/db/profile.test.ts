@@ -31,7 +31,12 @@ test("P05 people see the applications they can open, and nobody else's", async (
   expect(await mine()).toEqual([]);
   await w.group("team", [["application.open", w.demo.admission]], [[w.robin.id]]);
   expect(await mine()).toEqual([
-    { clientId: "demo", name: "Demo", rights: [{ resource: "staging", action: "read" }] },
+    {
+      clientId: "demo",
+      name: "Demo",
+      rights: [{ resource: "staging", action: "read" }],
+      claims: {},
+    },
   ]);
   await disableApplication(db.operator, "demo");
   expect(await mine()).toEqual([]);

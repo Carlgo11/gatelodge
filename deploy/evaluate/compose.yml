@@ -33,12 +33,16 @@ services:
         target: /repo/policies/project.yaml
       - source: policies-project-test-yaml
         target: /repo/policies/project_test.yaml
+      - source: policies-role-yaml
+        target: /repo/policies/role.yaml
+      - source: policies-role-test-yaml
+        target: /repo/policies/role_test.yaml
       - source: notice
         target: /repo/notice
       - source: files
         target: /repo/files
     environment:
-      ISSUED_WITH: 0bf820750f293fee
+      ISSUED_WITH: ccd674ede0bd60a8
       DAYS: "30"
     volumes:
       - postgres-files:/volumes/postgres-files:nocopy
@@ -240,7 +244,7 @@ services:
       - copy
       - /run/sso/policies
       - /checked
-      - r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+      - r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab
       - /run/sso/applications.json
     read_only: true
     cap_drop: [ALL]
@@ -703,7 +707,7 @@ configs:
           "id_token_signing_alg_values_supported": ["RS256"],
           "token_endpoint_auth_methods_supported": ["client_secret_basic"],
           "code_challenge_methods_supported": ["S256"],
-          "claims_supported": ["iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "urn:sso:session_ref"],
+          "claims_supported": ["iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "urn:sso:session_ref", "name", "email", "email_verified"],
           "claims_parameter_supported": false,
           "request_parameter_supported": false,
           "request_uri_parameter_supported": false
@@ -1005,7 +1009,7 @@ configs:
     content: |
       apiVersion: api.cerbos.dev/v1
       resourcePolicy:
-        version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+        version: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab
         resource: application
         rules:
           - actions: ["open"]
@@ -1028,7 +1032,7 @@ configs:
           {
             id: demo,
             kind: application,
-            policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+            policyVersion: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab,
           }
       tests:
         - name: admission needs the exact fact
@@ -1046,7 +1050,7 @@ configs:
       # After a change, pack the files again. See docs/AUTHORIZATION.md.
       apiVersion: api.cerbos.dev/v1
       resourcePolicy:
-        version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+        version: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab
         resource: project
         rules:
           - actions: ["read"]
@@ -1086,7 +1090,7 @@ configs:
           {
             id: staging,
             kind: project,
-            policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+            policyVersion: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab,
           }
       tests:
         - name: exact actions with current evidence
@@ -1120,6 +1124,44 @@ configs:
                 resource: staging,
                 actions: { read: EFFECT_DENY, deploy: EFFECT_DENY, delete: EFFECT_DENY },
               }
+  policies-role-yaml:
+    content: |
+      # Whether a role goes into the ID token, asked at each sign-in. See docs/integrations/claims.md.
+      apiVersion: api.cerbos.dev/v1
+      resourcePolicy:
+        version: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab
+        resource: role
+        rules:
+          - actions: ["hold"]
+            effect: EFFECT_ALLOW
+            roles: ["authenticated"]
+            condition:
+              match:
+                expr: '"hold" in request.principal.attr.actionsHere'
+  policies-role-test-yaml:
+    content: |
+      name: role
+      principals:
+        holder: { id: holder, roles: [authenticated], attr: { actionsHere: [hold], boundProof: false } }
+        other: { id: other, roles: [authenticated], attr: { actionsHere: [read], boundProof: true } }
+        noFacts: { id: noFacts, roles: [authenticated] }
+      resources:
+        admin:
+          {
+            id: admin,
+            kind: role,
+            policyVersion: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab,
+          }
+      tests:
+        - name: only who holds it
+          input:
+            principals: [holder, other, noFacts]
+            resources: [admin]
+            actions: [hold, give]
+          expected:
+            - { principal: holder, resource: admin, actions: { hold: EFFECT_ALLOW, give: EFFECT_DENY } }
+            - { principal: other, resource: admin, actions: { hold: EFFECT_DENY, give: EFFECT_DENY } }
+            - { principal: noFacts, resource: admin, actions: { hold: EFFECT_DENY, give: EFFECT_DENY } }
   notice:
     content: |
       Gatelodge, evaluation site. For trying it out with made-up people only.

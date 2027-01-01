@@ -21,6 +21,8 @@ export interface LoginRequest extends AuthorizationRequest {
   sid: string;
 }
 interface ConsentRequest extends AuthorizationRequest {
+  /** The issuer's name for what it keeps of this answer. */
+  id: string;
   scopes: string[];
   audience: string[];
   /** What was attached when the login was accepted. */
@@ -37,6 +39,8 @@ interface ConsentAnswer {
   scopes: string[];
   /** This application's own session reference. */
   reference: string;
+  /** What the ID token says about the person. Userinfo is closed, and nothing else gets it. */
+  claims: Record<string, unknown>;
   rememberSeconds: number;
 }
 /** Each answer returns where the browser goes next. */
@@ -64,6 +68,7 @@ const loginSchema = z.object({
 });
 const consentSchema = z.object({
   ...request,
+  consent_request_id: z.string().min(1).max(200),
   requested_scope: z.array(z.string()).nullish(),
   requested_access_token_audience: z.array(z.string()).nullish(),
   context: z.unknown(),
@@ -131,6 +136,7 @@ export function hydraIssuer({ origin, issuer, tls, timeout = 3000 }: HydraOption
     async consent(challenge) {
       const found = await fetchRequest("consent", challenge, consentSchema);
       return {
+        id: found.consent_request_id,
         clientId: found.client.client_id,
         requestUrl: found.request_url,
         subject: found.subject,
@@ -146,14 +152,14 @@ export function hydraIssuer({ origin, issuer, tls, timeout = 3000 }: HydraOption
         remember: true,
         remember_for: rememberSeconds,
       }),
-    acceptConsent: (challenge, { scopes, reference, rememberSeconds }) =>
+    acceptConsent: (challenge, { scopes, reference, claims, rememberSeconds }) =>
       settle("consent", "accept", challenge, {
         grant_scope: scopes,
         grant_access_token_audience: [],
         // Needed for silent requests. Access is checked again every time all the same.
         remember: true,
         remember_for: rememberSeconds,
-        session: { id_token: { [SESSION_CLAIM]: reference } },
+        session: { id_token: { ...claims, [SESSION_CLAIM]: reference } },
       }),
     rejectLogin: (challenge, error, description) =>
       settle("login", "reject", challenge, refusal(error, description)),
@@ -167,6 +173,8 @@ export interface SessionEnder {
   endSession(sid: string): Promise<void>;
   /** Every login and consent of this person, with the tokens issued under them. */
   endPerson(subject: string): Promise<void>;
+  /** One consent, with what it says about the person. */
+  endConsent(id: string): Promise<void>;
 }
 export function hydraSessions({
   origin,
@@ -185,6 +193,7 @@ export function hydraSessions({
   };
   return {
     endSession: (sid) => end("login", { sid }),
+    endConsent: (id) => end("consent", { consent_request_id: id }),
     async endPerson(subject) {
       await end("login", { subject });
       await end("consent", { subject, all: "true" });

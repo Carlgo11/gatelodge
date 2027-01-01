@@ -115,7 +115,7 @@ test("PV8 the login service starts without the policy service, and asks it once 
   expect((await logs("policyAnswers")).at(-1)).toEqual({ policyAnswers: answers });
   expect(await askPolicies()).toMatchObject({
     code: 0,
-    stdout: expect.stringMatching(/refused: yes\nPolicies r1_[0-9a-f]{64} answer as expected\n$/),
+    stdout: expect.stringMatching(/refused: yes\nPolicies r2_[0-9a-f]{64} answer as expected\n$/),
   });
 }, 90_000);
 

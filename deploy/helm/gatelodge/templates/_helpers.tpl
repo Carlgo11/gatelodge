@@ -303,7 +303,7 @@ the port and names of the certificate that callers check. */}}
 {{- range $id, $application := include "sso.applications" . | fromJson -}}
   {{- $entry := merge (dict "clientId" $id) (include "sso.writtenState" $application | fromJson) -}}
   {{- if ne (include "sso.state" $application) "removed" -}}
-    {{- $entry = mergeOverwrite $entry (dict "policy" dict "resources" list "actions" dict) (pick $application "name" "nonce" "policy" "resources" "actions") -}}
+    {{- $entry = mergeOverwrite $entry (dict "policy" dict "resources" list "actions" dict) (pick $application "name" "nonce" "claims" "policy" "resources" "actions") -}}
   {{- end -}}
   {{- $catalog = append $catalog $entry -}}
 {{- end -}}

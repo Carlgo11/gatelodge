@@ -1,5 +1,6 @@
 import { html } from "hono/html";
 import type { ChangeType, PreparedChange } from "../changes.ts";
+import { wordsFor } from "../claims.ts";
 import { PORTAL_CLIENT } from "../config.ts";
 import {
   AUDIT_VIEWS,
@@ -350,6 +351,7 @@ const accessRow = (shell: Signed, app: PersonDetail["access"][number]) => html`<
           ${needed(shell, path)}
           ${path.direct && app.paths[i + 1]?.groupId !== path.groupId ? endingDirect(path, app.name) : ""}</li>`,
       )}
+      ${Object.keys(app.claims).length > 0 ? html`<li><small>It learns their ${wordsFor(app.claims)}.</small></li>` : ""}
       ${app.paths.length === 0 ? html`<li>Every owner has this. ${needed(shell, opened(PORTAL_CLIENT))}</li>` : ""}
     </ul>
   </details>

@@ -21,6 +21,7 @@ const PLACE = "\0";
 /** What this project released. Its names are for nothing else, so that nobody mistakes the files. */
 const RELEASED: ReadonlySet<string> = new Set([
   "r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7",
+  "r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab",
   "recovery_1_7601dab5e82fb3fc6246517e9dc2ea2f0675b11401b7faf54e75c44131c6e0c0",
 ]);
 const OURS = /^(r\d+|recovery)(_|$)/i;

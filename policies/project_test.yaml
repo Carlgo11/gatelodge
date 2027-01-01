@@ -21,7 +21,7 @@ resources:
     {
       id: staging,
       kind: project,
-      policyVersion: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7,
+      policyVersion: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab,
     }
 tests:
   - name: exact actions with current evidence

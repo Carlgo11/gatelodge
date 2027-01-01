@@ -1,0 +1,22 @@
+name: role
+principals:
+  holder: { id: holder, roles: [authenticated], attr: { actionsHere: [hold], boundProof: false } }
+  other: { id: other, roles: [authenticated], attr: { actionsHere: [read], boundProof: true } }
+  noFacts: { id: noFacts, roles: [authenticated] }
+resources:
+  admin:
+    {
+      id: admin,
+      kind: role,
+      policyVersion: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab,
+    }
+tests:
+  - name: only who holds it
+    input:
+      principals: [holder, other, noFacts]
+      resources: [admin]
+      actions: [hold, give]
+    expected:
+      - { principal: holder, resource: admin, actions: { hold: EFFECT_ALLOW, give: EFFECT_DENY } }
+      - { principal: other, resource: admin, actions: { hold: EFFECT_DENY, give: EFFECT_DENY } }
+      - { principal: noFacts, resource: admin, actions: { hold: EFFECT_DENY, give: EFFECT_DENY } }

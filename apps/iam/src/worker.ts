@@ -25,6 +25,7 @@ const payloads = {
   "session.ended": z.object({ sessionId: z.uuid() }),
   "credential.revoked": z.object({ credentialId: z.uuid() }),
   "principal.access_ended": z.object({ principalId: z.uuid() }),
+  "consent.ended": z.object({ consentId: z.string().min(1) }),
 };
 class UnknownWork extends Error {}
 
@@ -34,6 +35,7 @@ async function perform({ sql }: Context, issuer: SessionEnder, type: string, pay
   let ended: { sid: string }[];
   if (type === "principal.access_ended")
     return issuer.endPerson(payloads[type].parse(payload).principalId);
+  if (type === "consent.ended") return issuer.endConsent(payloads[type].parse(payload).consentId);
   if (type === "session.ended") {
     const { sessionId } = payloads[type].parse(payload);
     ended = await sql`SELECT provider_sid AS sid FROM iam.provider_sessions

@@ -27,7 +27,12 @@ const login = {
   skip: true,
   session_id: "sid",
 };
-const consent = { ...login, requested_scope: ["openid"], context: { session: "s", event: "e" } };
+const consent = {
+  ...login,
+  consent_request_id: "r",
+  requested_scope: ["openid"],
+  context: { session: "s", event: "e" },
+};
 const next = `${issuer}/oauth2/auth?login_verifier=v`;
 const acceptLogin = () =>
   hydra.acceptLogin("c", {
@@ -38,13 +43,18 @@ const acceptLogin = () =>
     rememberSeconds: 60,
   });
 const acceptConsent = () =>
-  hydra.acceptConsent("c", { scopes: ["openid"], reference: "r", rememberSeconds: 60 });
+  hydra.acceptConsent("c", {
+    scopes: ["openid"],
+    reference: "r",
+    claims: { name: "Robin" },
+    rememberSeconds: 60,
+  });
 
 test("a sound answer is understood", async () => {
   respond = () => Response.json(login);
   expect(await hydra.login("c")).toMatchObject({ clientId: "demo", skip: true, sid: "sid" });
   respond = () => Response.json(consent);
-  expect(await hydra.consent("c")).toMatchObject({ clientId: "demo", scopes: ["openid"] });
+  expect(await hydra.consent("c")).toMatchObject({ id: "r", clientId: "demo", scopes: ["openid"] });
   respond = () => Response.json({ redirect_to: next });
   for (const accept of [acceptLogin, acceptConsent]) expect(await accept()).toBe(next);
 });

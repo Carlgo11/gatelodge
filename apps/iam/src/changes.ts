@@ -254,6 +254,21 @@ async function giveAll(
   return ids;
 }
 
+/** Some applications find accounts by address. Whoever gets one that was used gets that account too. */
+async function addressNotes(tx: Tx, email: string): Promise<Record<string, string>> {
+  const receivers: { name: string }[] = await tx`SELECT name FROM iam.applications
+    WHERE removed_at IS NULL AND jsonb_exists(claims, 'email') ORDER BY lower(name), id`;
+  if (receivers.length === 0) return {};
+  const [before] = await tx`SELECT 1 FROM iam.principals
+    WHERE lower(email) = lower(${email}) AND state = 'removed'`;
+  return {
+    receivers: receivers.map(({ name }) => name).join("\n"),
+    ...(before
+      ? { usedBefore: "By someone who was removed. An application may open their account" }
+      : {}),
+  };
+}
+
 const KINDS = {
   "person.invite": kind({
     request: z.discriminatedUnion("kind", [
@@ -277,6 +292,7 @@ const KINDS = {
             membership: request.kind === "member" ? "No end date" : "Until the account ends",
           }
         : {}),
+      ...(await addressNotes(tx, request.email)),
     }),
     async make({ tx, now, runtime, actorId }, { groupId, ...person }) {
       const invitation = await inviteWithin(tx, runtime, actorId, person);
@@ -314,6 +330,7 @@ const KINDS = {
       };
       compare("name", was.display_name, request.displayName);
       compare("address", was.email, request.email);
+      if (about.address) Object.assign(about, await addressNotes(tx, request.email));
       if (request.sponsorId && was.sponsor_id && request.sponsorId !== was.sponsor_id) {
         // The old one may have been removed, which can be why there is a new one.
         const [old] = await tx<[Named]>`

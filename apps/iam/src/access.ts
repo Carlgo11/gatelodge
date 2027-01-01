@@ -1,7 +1,9 @@
 import type { SQL } from "bun";
 import { audit, auditRefusal, type EventType } from "./audit.ts";
 import { type AuthenticationContext, contextOf, methodOf } from "./authentication.ts";
+import { type Claims, ROLE, sends } from "./claims.ts";
 import { PORTAL_CLIENT } from "./config.ts";
+import { enqueueLater } from "./outbox.ts";
 import { findProof, useProof } from "./passkeys.ts";
 import { type PolicyEvaluator, type PolicyInput, PolicyUnavailable } from "./policy.ts";
 import { askWithStep, betterEvidence } from "./policy-step.ts";
@@ -311,7 +313,14 @@ export async function endApplicationSession(
   });
 }
 
+/** What the application was told besides who it is. Names and IDs only. */
+interface Told {
+  claims?: string[];
+  roles?: string[];
+  refusedRoles?: string[];
+}
 interface DecisionRecord {
+  told?: Told | undefined;
   id: string;
   at: Date;
   clientId: string;
@@ -352,6 +361,7 @@ async function recordDecision(tx: Tx, entry: DecisionRecord): Promise<void> {
       ...(!facts.resourceId && isUuid(target.resourceId)
         ? { unknownResource: target.resourceId }
         : {}),
+      ...entry.told,
       requested: target.action.slice(0, 63).replace(/[^a-z0-9_]/g, "?"),
     },
   });
@@ -595,6 +605,8 @@ export interface Protection {
   codeChallenge: string;
   hasNonce: boolean;
   request: string;
+  /** The issuer's name for what it keeps of this sign-in, to delete it later. */
+  consentId: string;
 }
 async function useOnce(tx: Tx, applicationId: string, { codeChallenge, request }: Protection) {
   const [challenge, answered] = [digestOf(codeChallenge), digestOf(request)];
@@ -604,6 +616,36 @@ async function useOnce(tx: Tx, applicationId: string, { codeChallenge, request }
   const [mine] = await tx`SELECT 1 FROM iam.used_challenges WHERE application_id = ${applicationId}
     AND challenge_digest = ${challenge} AND request_digest = ${answered}`;
   if (!mine) throw new RepeatedChallenge();
+}
+
+interface AskedRole {
+  key: string;
+  target: Target;
+  facts: Facts;
+  answer: Verdict;
+}
+/** What the policies say about each role that the person holds in this application. */
+async function askRoles(
+  { sql, open }: Context,
+  policy: Policy,
+  applicationId: string,
+  subject: { principalId: string; clientId: string },
+  now: Date,
+  signals: Signals,
+): Promise<AskedRole[]> {
+  const roles: { id: string; key: string }[] = await sql`SELECT id, key FROM iam.resources
+    WHERE application_id = ${applicationId} AND kind = ${ROLE.kind} ORDER BY key COLLATE "C"`;
+  const asked = await Promise.all(
+    roles.map(async ({ id, key }) => {
+      const target = { action: ROLE.action, resourceId: id };
+      const facts = await gatherFacts(sql, now, open, subject, target);
+      if (!facts.eligible) return [];
+      return [
+        { key, target, facts, answer: await evaluate(policy.evaluator, facts, signals, null) },
+      ];
+    }),
+  );
+  return asked.flat();
 }
 
 /** Admits a signed-in person and opens a session of the application's own, with its own reference. */
@@ -620,6 +662,8 @@ export async function openApplication(
 ): Promise<{
   decision: Decision;
   reference?: string;
+  /** What the ID token says about the person beyond their ID. Only with a reference. */
+  claims?: Record<string, unknown>;
   /** Refused now, but the policy would allow it right after a new passkey check. */
   signInAgain?: boolean;
 }> {
@@ -627,10 +671,11 @@ export async function openApplication(
   const { principalId } = session;
   const now = context.runtime.now();
   const [admission] = await context.sql`
-    SELECT r.id, r.application_id FROM iam.resources r JOIN iam.applications a ON a.id = r.application_id
+    SELECT r.id, r.application_id, a.claims FROM iam.resources r JOIN iam.applications a ON a.id = r.application_id
     WHERE a.client_id = ${clientId} AND r.kind = 'application'`;
   const target = { action: "open", resourceId: admission?.id ?? "" };
   const subject = { principalId, clientId };
+  const claims: Claims = admission?.claims ?? {};
   const asked = await gatherFacts(context.sql, now, context.open, subject, target);
   const [login] = await context.sql`SELECT s.authentication_event_id AS event,
       (SELECT 'passkey' = ANY(allowed_methods) FROM iam.applications WHERE client_id = ${clientId}) AS passkey
@@ -641,6 +686,10 @@ export async function openApplication(
   // Here the better evidence is a new sign-in, if this application takes one with a passkey.
   const better = passkeyFits && login.passkey ? betterEvidence("application", signals) : null;
   const answer = await evaluate(policy.evaluator, asked, signals, better);
+  const roles =
+    answer.outcome === "allow" && sends(claims, "roles")
+      ? await askRoles(context, policy, admission.application_id, subject, now, signals)
+      : [];
   const id = crypto.randomUUID();
   return context.sql.begin(async (tx) => {
     await holdSession(tx, context, session);
@@ -648,17 +697,42 @@ export async function openApplication(
     await lockPolicies(tx, "read");
     // The last wait is over, so check once more with the time as it is now.
     const at = await holdSession(tx, context, session);
-    const { facts, verdict } = await confirm(
-      tx,
-      at,
-      context.open,
-      subject,
-      target,
-      asked,
-      signals,
-      answer,
-    );
-    const entry = { id, at, clientId, principalId, target, facts, verdict, policy, signals };
+    const confirmed = await confirm(tx, at, context.open, subject, target, asked, signals, answer);
+    const { facts } = confirmed;
+    let { verdict } = confirmed;
+    const held: string[] = [];
+    const told: Required<Pick<Told, "roles" | "refusedRoles">> = { roles: [], refusedRoles: [] };
+    for (const role of verdict.outcome === "allow" ? roles : []) {
+      const now = await confirm(
+        tx,
+        at,
+        context.open,
+        subject,
+        role.target,
+        role.facts,
+        signals,
+        role.answer,
+      );
+      // Leaving it out would look as if it had been taken away.
+      if (now.verdict.outcome === "unavailable") verdict = now.verdict;
+      if (now.verdict.outcome === "allow") {
+        held.push(role.key);
+        told.roles.push(role.target.resourceId);
+      } else if (role.answer.outcome === "deny") told.refusedRoles.push(role.target.resourceId);
+    }
+    const [current] = await tx`SELECT claims FROM iam.applications
+      WHERE id = ${admission?.application_id ?? null}::uuid`;
+    // What was asked about is not what would be sent.
+    if (verdict.outcome === "allow" && !Bun.deepEquals(current?.claims, claims))
+      throw new Refused("invalid_session");
+    const names = Object.keys(claims).sort();
+    const entry = {
+      ...{ id, at, clientId, principalId, target, facts, verdict, policy, signals },
+      told:
+        verdict.outcome === "allow" && names.length > 0
+          ? { claims: names, ...(sends(claims, "roles") ? told : {}) }
+          : undefined,
+    };
     await recordDecision(tx, entry);
     const { outcome } = verdict;
     if (outcome === "step_up")
@@ -670,8 +744,9 @@ export async function openApplication(
         (SELECT to_jsonb(e) FROM iam.sessions s JOIN iam.authentication_events e
             ON e.id = coalesce(${eventId ?? null}::uuid, s.authentication_event_id) AND e.principal_id = s.principal_id
           WHERE s.id = ${session.id}) AS event,
-        (SELECT expires_at FROM iam.principals WHERE id = ${principalId}) AS account_ends
-      FROM iam.applications a WHERE a.id = ${admission.application_id}`;
+        p.expires_at AS account_ends, p.display_name AS name, p.email
+      FROM iam.applications a JOIN iam.principals p ON p.id = ${principalId}
+      WHERE a.id = ${admission.application_id}`;
     const evidence = contextOf({
       ...limits.event,
       occurred_at: new Date(limits.event?.occurred_at),
@@ -695,6 +770,21 @@ export async function openApplication(
     // With a nonce too, because whoever writes the link could add one to get around this.
     if (protection && limits.nonce === "optional")
       await useOnce(tx, admission.application_id, protection);
-    return { decision: { id, outcome }, reference: secret };
+    if (protection && names.length > 0)
+      await enqueueLater(tx, at, session.expiresAt, {
+        type: "consent.ended",
+        principalId,
+        consentId: protection.consentId,
+      });
+    const values = { name: limits.name, email: limits.email, roles: held };
+    return {
+      decision: { id, outcome },
+      reference: secret,
+      claims: Object.fromEntries([
+        ...Object.entries(claims).map(([name, source]) => [name, values[source]]),
+        // An owner typed the address, and nobody proved it. Left out, each application would guess.
+        ...(sends(claims, "email") ? [["email_verified", false]] : []),
+      ]),
+    };
   });
 }

@@ -1,0 +1,12 @@
+# Whether a role goes into the ID token, asked at each sign-in. See docs/integrations/claims.md.
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab
+  resource: role
+  rules:
+    - actions: ["hold"]
+      effect: EFFECT_ALLOW
+      roles: ["authenticated"]
+      condition:
+        match:
+          expr: '"hold" in request.principal.attr.actionsHere'

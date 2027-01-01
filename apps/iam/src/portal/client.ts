@@ -11,6 +11,8 @@ const MESSAGES: Record<string, string> = {
   unchanged: "Nothing is different from before.",
   too_slow:
     "This took too long and was stopped. Nothing changed. Try again, or make smaller changes, one person at a time.",
+  issuer_remembers:
+    "The issuer still holds their name and address. They are deleted there within about 15 minutes after the removal. Try again then, and look at System information if it takes longer.",
   last_owner: "No other owner is ready to take over, so this one has to stay.",
   too_many_requests: "Too many changes are waiting. Finish them, or wait five minutes.",
   too_many_attempts: "Too many requests. Wait a minute, then try again.",

@@ -1,3 +1,4 @@
+import type { Claims } from "./claims.ts";
 import type { Context } from "./runtime.ts";
 import { requireSession } from "./sessions.ts";
 
@@ -6,6 +7,8 @@ export interface MyApp {
   name: string;
   /** What else they may do in it. */
   rights: { resource: string; action: string }[];
+  /** What it learns about them when they sign in. */
+  claims: Claims;
 }
 export interface MyApps {
   id: string;
@@ -30,8 +33,10 @@ export async function showMyApps(context: Context, loginSession: string): Promis
       SELECT EXISTS (SELECT 1 FROM iam.owners WHERE principal_id = p.id) AS owner,
         p.kind = 'sponsored_guest' AS guest, s.display_name AS sponsor, p.expires_at AS "expiresAt"
       FROM iam.principals p LEFT JOIN iam.principals s ON s.id = p.sponsor_id WHERE p.id = ${principalId}`,
-    context.sql<{ clientId: string; name: string; action: string; resource: string }[]>`
-      SELECT a.client_id AS "clientId", iam.application_label(a.id) AS name, p.action,
+    context.sql<
+      { clientId: string; name: string; action: string; resource: string; claims: Claims }[]
+    >`
+      SELECT a.client_id AS "clientId", iam.application_label(a.id) AS name, a.claims, p.action,
         CASE WHEN r.kind = 'application' THEN '' ELSE iam.resource_label(r.id) END AS resource
       FROM iam.effective_rights(${now}) e JOIN iam.applications a ON a.id = e.application_id
       JOIN iam.resources r ON r.id = e.resource_id JOIN iam.permissions p ON p.key = e.permission_key
@@ -40,9 +45,9 @@ export async function showMyApps(context: Context, loginSession: string): Promis
       ORDER BY lower(a.name), a.client_id, r.kind <> 'application', r.label, p.action`,
   ]);
   const apps = new Map<string, MyApp>();
-  for (const { clientId, name, resource, action } of rows) {
+  for (const { clientId, name, resource, action, claims } of rows) {
     // Opening comes first, and nothing else counts without it.
-    if (resource === "") apps.set(clientId, { clientId, name, rights: [] });
+    if (resource === "") apps.set(clientId, { clientId, name, rights: [], claims });
     else apps.get(clientId)?.rights.push({ resource, action });
   }
   return { id: principalId, name: displayName, email, ...facts, apps: [...apps.values()] };

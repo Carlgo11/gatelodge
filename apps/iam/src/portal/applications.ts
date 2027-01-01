@@ -1,4 +1,5 @@
 import { html } from "hono/html";
+import { type Claims, wordsFor } from "../claims.ts";
 import { type Config, PORTAL_CLIENT } from "../config.ts";
 import {
   type ApplicationDetail,
@@ -218,6 +219,12 @@ interface InFiles {
 }
 const addresses = (list: readonly string[]) =>
   html`${list.map((address, i) => html`${i > 0 ? html`<br />` : ""}<code>${address}</code>`)}`;
+const describeLearned = (claims: Claims) => {
+  const names = Object.entries(claims).map(
+    ([name, source]) => `${name} (${wordsFor({ [name]: source })})`,
+  );
+  return names.length > 0 ? `Their ID, ${names.join(", ")}` : "Only their ID";
+};
 export const configurationPage = (
   shell: Signed,
   app: ApplicationDetail,
@@ -231,6 +238,7 @@ export const configurationPage = (
   if (client?.confirmed)
     facts.push(["Returns after a confirmation to", addresses([client.confirmed])]);
   facts.push(...rulesOf(app), ["Nonce", app.nonce === "required" ? "Required" : "Not needed"]);
+  if (!portal) facts.push(["Learns about people", describeLearned(app.claims)]);
   const applying = differences?.every(({ refused }) => !refused);
   return pageOf(
     shell,

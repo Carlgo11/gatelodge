@@ -26,7 +26,7 @@ Most applications need only the issuer, the client ID and the secret, and read t
 
 A request may contain `max_age`, `acr_values` and `prompt` with the value `none` or `login`. Anything the service cannot honor is refused, because ignoring it would weaken the request: another `prompt`, repeated parameters, unknown `acr_values`, `request`, `request_uri`, `registration`, `claims`, `id_token_hint`, `audience`, `resource` and `authorization_details`.
 
-The ID token has the person's ID in `sub`, the [evidence](../IDENTITY.md#evidence) in `auth_time`, `acr` and `amr`, the issuer's session in `sid`, and `urn:sso:session_ref`. The last one names the application's own session at IAM. It works only together with that application's certificate.
+The ID token has the person's ID in `sub`, the [evidence](../IDENTITY.md#evidence) in `auth_time`, `acr` and `amr`, the issuer's session in `sid`, and `urn:sso:session_ref`. The last one names the application's own session at IAM. It works only together with that application's certificate. A name, an address and roles are there only if [the application's entry says so](claims.md), whatever a request asks for.
 
 ## Applications that send no nonce
 

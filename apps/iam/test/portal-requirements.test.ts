@@ -69,6 +69,7 @@ const demo: ApplicationDetail = {
   verifiedMinutes: null,
   needsDevice: false,
   nonce: "required",
+  claims: {},
   groups: [],
   people: [],
   kept: [],
@@ -162,8 +163,8 @@ const kim: PersonDetail = {
   memberships: [],
   sponsors: [],
   access: [
-    { name: "Demo", can: [], paths: rights.map(path), blocked: [] },
-    { name: "Administration", can: [], paths: [], blocked: [] },
+    { name: "Demo", claims: {}, can: [], paths: rights.map(path), blocked: [] },
+    { name: "Administration", claims: {}, can: [], paths: [], blocked: [] },
   ],
   sessions: [],
 };

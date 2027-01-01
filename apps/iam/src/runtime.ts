@@ -37,6 +37,7 @@ export type Refusal =
   | "invalid_operation"
   | "too_many_operations"
   | "stale_version"
+  | "issuer_remembers"
   | "too_slow"
   | "unchanged"
   | "conflict"

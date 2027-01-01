@@ -402,7 +402,12 @@ export async function answerConsent(
       clientId,
       eventId,
       application.methods.includes("passkey"),
-      { codeChallenge: checked.codeChallenge, hasNonce: checked.hasNonce, request: challenge },
+      {
+        codeChallenge: checked.codeChallenge,
+        hasNonce: checked.hasNonce,
+        request: challenge,
+        consentId: request.id,
+      },
     );
   } catch (error) {
     if (error instanceof RepeatedChallenge) return refuse({ reason: "repeated_challenge" });
@@ -425,6 +430,7 @@ export async function answerConsent(
   return issuer.acceptConsent(challenge, {
     scopes: SCOPES,
     reference: opened.reference,
+    claims: opened.claims ?? {},
     rememberSeconds: secondsUntil(now, session.expiresAt),
   });
 }

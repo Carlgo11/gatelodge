@@ -4,6 +4,8 @@ import application from "../../../policies/application.yaml" with { type: "text"
 import applicationTest from "../../../policies/application_test.yaml" with { type: "text" };
 import project from "../../../policies/project.yaml" with { type: "text" };
 import projectTest from "../../../policies/project_test.yaml" with { type: "text" };
+import role from "../../../policies/role.yaml" with { type: "text" };
+import roleTest from "../../../policies/role_test.yaml" with { type: "text" };
 import type { Outcome } from "./findings.ts";
 import { MAIN } from "./folder.ts";
 import { EXIT } from "./terminal.ts";
@@ -77,8 +79,10 @@ edge:
 const POLICIES = {
   "policies/application.yaml": application,
   "policies/project.yaml": project,
+  "policies/role.yaml": role,
   "policies/tests/application_test.yaml": applicationTest,
   "policies/tests/project_test.yaml": projectTest,
+  "policies/tests/role_test.yaml": roleTest,
 };
 const FOLDERS = ["applications", "profiles", "policies/tests", "branding", "generated"];
 

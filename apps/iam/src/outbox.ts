@@ -5,6 +5,12 @@ type Work =
   | { type: "principal.access_ended"; principalId: string }
   | { type: "credential.revoked"; principalId: string; credentialId: string }
   | { type: "session.ended"; principalId: string; sessionId: string };
+/** What the issuer keeps of one sign-in, once nobody can use it any more. */
+interface Later {
+  type: "consent.ended";
+  principalId: string;
+  consentId: string;
+}
 
 /**
  * A login that was already accepted is stored at the issuer only when the browser returns there,
@@ -20,6 +26,12 @@ export async function enqueue(tx: Tx, at: Date, { type, ...payload }: Work): Pro
   for (const due of [at, after(at, LATEST_RETURN)])
     await tx`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
       VALUES (${type}, ${JSON.stringify(payload)}::text::jsonb, ${at}, ${due})`;
+}
+
+/** Once is enough, because by then the browser has long returned. */
+export async function enqueueLater(tx: Tx, at: Date, due: Date, { type, ...payload }: Later) {
+  await tx`INSERT INTO iam.outbox (event_type, payload, created_at, due_at)
+    VALUES (${type}, ${JSON.stringify(payload)}::text::jsonb, ${at}, ${due})`;
 }
 
 /** Offline role only. Gives failed work another full round of attempts. Returns how much. */

@@ -29,6 +29,8 @@ test("O07 the issuer describes only what works here", () => {
     claims_supported: [
       ...["iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid"],
       "urn:sso:session_ref",
+      // Only for an application whose catalog entry says so.
+      ...["name", "email", "email_verified"],
     ],
     claims_parameter_supported: false,
     request_parameter_supported: false,

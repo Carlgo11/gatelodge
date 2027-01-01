@@ -19,6 +19,7 @@ const PAGES = { "sign-in": "Sign-in", enroll: "Invitation", error: "Error", apps
 const APPS = ["Calendar", "Handbook", "Invoices"].map((name) => ({
   ...{ clientId: name, name },
   rights: [],
+  claims: {},
 }));
 
 const imagesOf = ({ logo, logoDark, icon, background }: Brand) =>

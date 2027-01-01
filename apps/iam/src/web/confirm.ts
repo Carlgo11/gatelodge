@@ -36,6 +36,8 @@ const FACTS: Record<string, string> = {
   displayName: "Name",
   name: "Name",
   address: "Email address",
+  receivers: "Applications that get the address",
+  usedBefore: "Used before",
   ends: "Account ends",
   setup: "Their setup",
   email: "Email address",

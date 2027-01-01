@@ -19,6 +19,7 @@ const issuer: SessionEnder = {
     await react();
     calls.push(`sid ${sid}`);
   },
+  async endConsent() {},
   async endPerson(subject) {
     await react();
     calls.push(`person ${subject}`);

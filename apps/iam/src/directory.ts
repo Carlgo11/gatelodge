@@ -1,5 +1,6 @@
 import { SQL } from "bun";
 import { ADMIN_CLIENT, type Reference, resolveUsable } from "./access.ts";
+import type { Claims } from "./claims.ts";
 import { compare, type readEntries } from "./registry.ts";
 import { after, type Context, isUuid, MINUTE, Refused, type Tx } from "./runtime.ts";
 
@@ -54,6 +55,8 @@ async function countSignOuts(tx: Tx): Promise<{ waiting: number; failed: number 
       -- Each is sent twice, and one of them is enough.
       (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM (
           SELECT * FROM iam.deliveries WHERE NOT delivered AND failed_at IS NULL
+            -- These are for much later, and nobody is signed in because of them.
+            AND event_type <> 'consent.ended'
           ORDER BY created_at DESC LIMIT 1000) d
         WHERE NOT EXISTS (SELECT 1 FROM iam.deliveries s WHERE s.principal = d.principal
           AND s.created_at = d.created_at AND s.work = d.work AND s.delivered)) AS waiting`;
@@ -293,6 +296,8 @@ interface Path {
 }
 interface ApplicationAccess {
   name: string;
+  /** What it learns about the person. */
+  claims: Claims;
   /** What the person can do now. A policy may still ask for a new passkey check or refuse. */
   can: (Right & { until: Date | null })[];
   /** Every path that gives something, also if it has no effect now. */
@@ -357,10 +362,17 @@ export const showPerson = (
         email: person.sponsor_email,
       });
     const applications = await tx<
-      { id: string; name: string; enabled: boolean; portal: boolean; device: boolean }[]
+      {
+        id: string;
+        name: string;
+        enabled: boolean;
+        portal: boolean;
+        device: boolean;
+        claims: Claims;
+      }[]
     >`
       SELECT id, iam.application_label(id) AS name, ${opened(tx, context)} AS enabled, client_id = ${ADMIN_CLIENT} AS portal,
-        requires_device_evidence AS device FROM iam.applications a ORDER BY lower(name)`;
+        requires_device_evidence AS device, claims FROM iam.applications a ORDER BY lower(name)`;
     const can = await tx<(ApplicationAccess["can"][number] & OfApplication)[]>`
       SELECT e.application_id, iam.application_label(a.id) AS application, e.valid_until AS until, p.action,
         CASE WHEN r.kind = 'application' THEN '' ELSE iam.resource_label(r.id) END AS resource
@@ -412,6 +424,7 @@ export const showPerson = (
       ];
       return {
         name: app.name,
+        claims: app.claims,
         can: own(can, app.id),
         paths: mine,
         blocked: tried ? blocked.filter(([applies]) => applies).map(([, why]) => why) : [],
@@ -557,6 +570,7 @@ export interface ApplicationDetail extends Omit<ApplicationRow, "people" | "kept
   verifiedMinutes: number | null;
   needsDevice: boolean;
   nonce: string;
+  claims: Claims;
   /** `all` is what a group gives in every application. */
   groups: (Holder & { label: string; all: PolicyRight[] })[];
   people: (Holder & { name: string })[];
@@ -585,7 +599,7 @@ export const showApplication = (
         ${opened(tx, context)} AS enabled,
         allowed_methods AS methods, session_absolute_minutes AS "absoluteMinutes",
         session_idle_minutes AS "idleMinutes", max_authentication_age_minutes AS "verifiedMinutes",
-        requires_device_evidence AS "needsDevice", nonce
+        requires_device_evidence AS "needsDevice", nonce, claims
         FROM iam.applications a
         WHERE client_id = ${clientId} AND removed_at IS NULL`;
     if (!found) throw new Refused("not_found");
@@ -806,7 +820,7 @@ export const showAudit = (
       WITH rows AS (
         (SELECT * FROM iam.deliveries WHERE failed_at IS NOT NULL ${of} ORDER BY failed_at DESC LIMIT 40)
         UNION ALL
-        (SELECT * FROM iam.deliveries WHERE true ${of} ORDER BY created_at DESC, work LIMIT 40)
+        (SELECT * FROM iam.deliveries WHERE event_type <> 'consent.ended' ${of} ORDER BY created_at DESC, work LIMIT 40)
       ), sent AS (
         SELECT event_type, principal, created_at, CASE WHEN bool_or(failed_at IS NOT NULL) THEN 'failed'
           WHEN bool_and(delivered) THEN 'delivered' WHEN bool_or(delivered) THEN 'repeating' ELSE 'waiting' END AS status

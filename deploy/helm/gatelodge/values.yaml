@@ -123,7 +123,7 @@ branding: {}
 policies:
   # The version written in the files, made by packing them. It is checked before anything changes.
   # Names like r1 belong to the policies of this project. See docs/administration/policies.md.
-  version: r1_d6a46ed1f0650094c47382578551c58d8c485767fd90c59cd05029f3203d19e7
+  version: r2_d93a4548a41b6b22db3e787ad614ad14da039b5566dc1c43e90c2b3eb246b2ab
   # Replaces the files that come with the chart, all of them. Example: application.yaml: "..."
   files: {}
   # For when policies lock everyone out. Uses the recovery policies of this project in place of

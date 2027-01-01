@@ -79,13 +79,13 @@ test("PV1 the project's own policies are explained completely", async () => {
   expect(explainPolicy(await file("policies/application.yaml"))).toEqual({
     type: "resource",
     kind: "application",
-    version: expect.stringMatching(/^r1_[0-9a-f]{64}$/),
+    version: expect.stringMatching(/^r2_[0-9a-f]{64}$/),
     rules: [{ actions: ["open"], roles: ["authenticated"], condition: grant("open") }],
   });
   expect(explainPolicy(await file("policies/project.yaml"))).toEqual({
     type: "resource",
     kind: "project",
-    version: expect.stringMatching(/^r1_[0-9a-f]{64}$/),
+    version: expect.stringMatching(/^r2_[0-9a-f]{64}$/),
     rules: [
       { actions: ["read"], roles: ["authenticated"], condition: grant("read") },
       {

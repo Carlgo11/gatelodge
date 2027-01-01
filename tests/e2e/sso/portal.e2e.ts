@@ -324,7 +324,7 @@ test("A03 S02 an owner invites someone, gives them access and takes it away, all
   await page.goto(`${ADMIN}/applications`);
   await page.getByRole("link", { name: "Policies" }).click();
   await expect(page).toHaveURL(`${ADMIN}/policies`);
-  await expect(page.getByRole("main")).toContainText("Expected version r1");
+  await expect(page.getByRole("main")).toContainText("Expected version r2");
   await expect(page.getByRole("main")).toContainText("Opening applications");
   await expect(page.getByRole("main")).not.toContainText("null");
   await expect(page.locator("main form, main button")).toHaveCount(0);

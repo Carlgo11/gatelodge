@@ -364,7 +364,7 @@ test("D01 a package holds the policies themselves and no tests", async () => {
   const { stdout } = await run([...command, "--entrypoint", "sh", HELM, "-c", script]);
   const policy = await Bun.file(join(ROOT, "policies/application.yaml")).text();
   expect(stdout).toBe(
-    `policies:\napplication.yaml\nproject.yaml\n\nrecovery-policies:\napplication.yaml\n${policy}`,
+    `policies:\napplication.yaml\nproject.yaml\nrole.yaml\n\nrecovery-policies:\napplication.yaml\n${policy}`,
   );
 });
 

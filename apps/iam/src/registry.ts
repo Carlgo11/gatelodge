@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ADMIN_CLIENT } from "./access.ts";
 import { audit, auditRefusal } from "./audit.ts";
 import { METHOD_IDS, METHODS, type MethodId } from "./authentication.ts";
+import { type Claims, claimsSchema, describeClaims, MOST_ROLES, ROLE, sends } from "./claims.ts";
 import type { Configured } from "./config.ts";
 import { APPLICATION_STATES } from "./operator-answers.ts";
 import { isPlain } from "./plain.ts";
@@ -53,8 +54,10 @@ function requireAdministrationRules(clientId: string, methods: readonly MethodId
     throw new Refused("invalid_input");
 }
 
-const summary = (policy: object, nonce: Nonce) =>
-  Object.entries({ ...policy, nonce }).map(([name, value]) => `${name}=${value}`);
+const summary = (policy: object, nonce: Nonce, claims: Claims) =>
+  Object.entries({ ...policy, nonce, claims: describeClaims(claims) }).map(
+    ([name, value]) => `${name}=${value}`,
+  );
 
 interface Registered {
   id: string;
@@ -79,6 +82,7 @@ export async function register(
   const extras = definition.resources.length + Object.keys(definition.actions).length;
   requireAdministrationRules(definition.clientId, policy.methods, extras);
   const nonce = nonceSchema.parse(definition.nonce ?? "required");
+  const claims = claimsSchema.parse(definition.claims ?? {});
   await lockAdministration(tx);
   const now = runtime.now();
   const [taken] = await tx`
@@ -89,10 +93,10 @@ export async function register(
     throw new Refused("invalid_input");
   const id = crypto.randomUUID();
   await tx`INSERT INTO iam.applications (id, client_id, name, session_absolute_minutes,
-          session_idle_minutes, max_authentication_age_minutes, allowed_methods, requires_device_evidence, nonce, created_at)
+          session_idle_minutes, max_authentication_age_minutes, allowed_methods, requires_device_evidence, nonce, claims, created_at)
         VALUES (${id}, ${definition.clientId}, ${definition.name}, ${policy.absoluteMinutes},
           ${policy.idleMinutes}, ${policy.maxAuthenticationAgeMinutes}, ${tx.array(policy.methods, "text")},
-          ${policy.requiresDeviceEvidence}, ${nonce}, ${now})`;
+          ${policy.requiresDeviceEvidence}, ${nonce}, ${JSON.stringify(claims)}::text::jsonb, ${now})`;
   for (const [kind, actions] of Object.entries(definition.actions))
     for (const action of actions)
       await tx`INSERT INTO iam.permissions (key, kind, action)
@@ -111,7 +115,7 @@ export async function register(
     at: now,
     ...REGISTERED,
     targetId: id,
-    details: { policy: summary(policy, nonce) },
+    details: { policy: summary(policy, nonce, claims) },
   });
   return { id, admission, resources };
 }
@@ -138,8 +142,8 @@ export async function changePolicy(
   runtime: Runtime,
   clientId: string,
   policy: ApplicationPolicy,
-  /** Stays as it is unless given. */
-  nonce: Nonce | null = null,
+  /** They stay as they are unless given. */
+  { nonce = null, claims = null }: { nonce?: Nonce | null; claims?: Claims | null } = {},
 ): Promise<void> {
   const next = parsePolicy(policy);
   requireAdministrationRules(clientId, next.methods);
@@ -149,8 +153,9 @@ export async function changePolicy(
   const [changed] = await tx`UPDATE iam.applications SET
           session_absolute_minutes = ${next.absoluteMinutes}, session_idle_minutes = ${next.idleMinutes},
           max_authentication_age_minutes = ${next.maxAuthenticationAgeMinutes}, allowed_methods = ${tx.array(next.methods, "text")},
-          requires_device_evidence = ${next.requiresDeviceEvidence}, nonce = coalesce(${nonce}, nonce)
-        WHERE client_id = ${clientId} RETURNING id, nonce`;
+          requires_device_evidence = ${next.requiresDeviceEvidence}, nonce = coalesce(${nonce}, nonce),
+          claims = coalesce(${claims && JSON.stringify(claims)}::text::jsonb, claims)
+        WHERE client_id = ${clientId} RETURNING id, nonce, claims`;
   if (!changed) throw new Refused("not_found");
   await tx`UPDATE iam.rp_sessions r SET absolute_expires_at = l.absolute, idle_expires_at = l.idle
         FROM (SELECT id, least(absolute_expires_at, created_at + make_interval(mins => ${next.absoluteMinutes}::int)) AS absolute,
@@ -170,7 +175,7 @@ export async function changePolicy(
     at,
     ...POLICY_CHANGED,
     targetId: changed.id,
-    details: { policy: summary(next, changed.nonce) },
+    details: { policy: summary(next, changed.nonce, changed.claims) },
   });
 }
 
@@ -184,6 +189,8 @@ const entrySchema = z.strictObject({
   name: z.string().min(1).max(200).refine(isPlain, HIDDEN),
   policy: policySchema.prefault({}),
   nonce: nonceSchema.default("required"),
+  /** What the ID token says about a person beyond their ID. */
+  claims: claimsSchema.default({}),
   resources: z.array(
     z.strictObject({
       /** Applications refer to a resource by its ID, so a deployment may fix it in advance. */
@@ -269,7 +276,7 @@ export function checkCatalog(
   const isOpen = ({ state }: CatalogEntry) => state === "enabled";
   // Those that are open come first, so that a closed one is never in the way of them.
   const inOrder = [...entries.filter(isOpen), ...entries.filter((entry) => !isOpen(entry))];
-  for (const { clientId, state, policy, nonce, resources, actions } of inOrder) {
+  for (const { clientId, state, policy, nonce, claims, resources, actions } of inOrder) {
     const between = state === "enabled" ? problems : held;
     // One that is closed stops nobody. To open it, this has to be right again.
     for (const method of policy.methods)
@@ -279,6 +286,17 @@ export function checkCatalog(
       wrong(clientId, ["policy", "methods"], "the portal accepts passkeys only");
     if (clientId === ADMIN_CLIENT && nonce !== "required")
       wrong(clientId, ["nonce"], "the portal always needs a nonce");
+    if (clientId === ADMIN_CLIENT && Object.keys(claims).length > 0)
+      wrong(clientId, ["claims"], "the portal gets none");
+    const roles = resources.filter(({ kind }) => kind === ROLE.kind).length;
+    if (sends(claims, "roles") && !(roles > 0 && actions[ROLE.kind]?.includes(ROLE.action)))
+      wrong(
+        clientId,
+        ["claims"],
+        "send roles, so it needs resources of kind role, and hold as its action",
+      );
+    if (sends(claims, "roles") && roles > MOST_ROLES)
+      wrong(clientId, ["claims"], `can send ${MOST_ROLES} roles at most`);
     if (clientId === ADMIN_CLIENT && resources.length + Object.keys(actions).length > 0)
       wrong(clientId, ["resources"], "the portal has none");
     for (const [kind, names] of Object.entries(actions)) {
@@ -333,7 +351,7 @@ export async function compare(
     .map(({ path, message }) => ({ what: `${path.join(".")} ${message}`, refused: true }));
   const rules: Difference[] = [];
   const differs = (what: string, refused = false) => content.push({ what, refused });
-  const [row] = await tx`SELECT id, name, enabled, removed_at IS NOT NULL AS removed, nonce,
+  const [row] = await tx`SELECT id, name, enabled, removed_at IS NOT NULL AS removed, nonce, claims,
       session_absolute_minutes AS "absoluteMinutes", session_idle_minutes AS "idleMinutes",
       max_authentication_age_minutes AS "maxAuthenticationAgeMinutes", allowed_methods AS methods,
       requires_device_evidence AS "requiresDeviceEvidence"
@@ -382,6 +400,12 @@ export async function compare(
     for (const [rule, wanted] of Object.entries({ ...entry.policy, nonce: entry.nonce }))
       if (!Bun.deepEquals(row[rule], wanted))
         rules.push({ what: `${rule} changes from ${row[rule]} to ${wanted}`, refused: false });
+  if (row && !Bun.deepEquals(row.claims, entry.claims)) {
+    const [was, next] = [row.claims, entry.claims].map(describeClaims);
+    const isNew = sends(entry.claims, "email") && !sends(row.claims, "email");
+    const note = isNew ? ". It will get addresses that nobody proved" : "";
+    rules.push({ what: `claims change from ${was} to ${next}${note}`, refused: false });
+  }
   return { known, content, rules };
 }
 
@@ -397,8 +421,7 @@ export async function applyEntry(
       await register(tx, runtime, entry);
       return;
     }
-    if (rules.length > 0)
-      await changePolicy(tx, runtime, entry.clientId, entry.policy, entry.nonce);
+    if (rules.length > 0) await changePolicy(tx, runtime, entry.clientId, entry.policy, entry);
     if (content.length === 0) return;
     await tx`UPDATE iam.applications SET name = ${entry.name} WHERE id = ${known.id}`;
     await tx`UPDATE iam.resources SET label = ${entry.name}

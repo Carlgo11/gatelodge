@@ -1,4 +1,5 @@
 import { html } from "hono/html";
+import { wordsFor } from "../claims.ts";
 import type { MyApp, MyApps } from "../myself.ts";
 import type { OwnerNeeds } from "../owner-passkeys.ts";
 import type { CredentialView } from "../passkeys.ts";
@@ -20,6 +21,7 @@ export const appsPage = (shell: Signed, apps: MyApp[], address: (id: string) => 
             <div class="grow">
               ${to ? html`<a class="whole" href="${to}">${app.name}</a>` : html`<strong>${app.name}</strong>`}
               ${app.rights.length > 0 ? html`<small>${app.rights.map((right) => `${right.resource}: ${right.action}`).join(", ")}</small>` : ""}
+              ${Object.keys(app.claims).length > 0 ? html`<small>Gets your ${wordsFor(app.claims)}</small>` : ""}
             </div>
             ${to ? icon("out") : ""}
           </li>`;

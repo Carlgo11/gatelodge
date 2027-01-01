@@ -20,6 +20,7 @@ export const PUBLIC: Record<Refusal, [status: 400 | 401 | 403 | 404 | 409 | 429,
   too_slow: [409, "too_slow"],
   unchanged: [409, "unchanged"],
   stale_version: [409, "conflict"],
+  issuer_remembers: [409, "issuer_remembers"],
   conflict: [409, "already_exists"],
 };
 
