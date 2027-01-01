@@ -28,6 +28,14 @@ rules:
   - { apiGroups: [""], resources: [pods/log, configmaps, secrets, services], verbs: [get] }
   - { apiGroups: [cert-manager.io], resources: [certificates], verbs: [list] }
 ---
+# With the rights of owner-commands and status.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: recover, namespace: sso }
+rules:
+  - { apiGroups: [apps], resources: [deployments], verbs: [get] }
+  - { apiGroups: [apps], resources: [deployments/scale], verbs: [get, patch] }
+---
 apiVersion: v1
 kind: List
 items:
@@ -36,6 +44,7 @@ items:
   - { apiVersion: v1, kind: ServiceAccount, metadata: { name: nobody, namespace: sso } }
   - { apiVersion: v1, kind: ServiceAccount, metadata: { name: status, namespace: sso } }
   - { apiVersion: v1, kind: ServiceAccount, metadata: { name: operate, namespace: sso } }
+  - { apiVersion: v1, kind: ServiceAccount, metadata: { name: recover, namespace: sso } }
   - apiVersion: rbac.authorization.k8s.io/v1
     kind: RoleBinding
     metadata: { name: owner-commands, namespace: sso }
@@ -61,3 +70,18 @@ items:
     metadata: { name: operate-owner-commands, namespace: sso }
     roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: owner-commands }
     subjects: [{ kind: ServiceAccount, name: operate, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: recover-status, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: status }
+    subjects: [{ kind: ServiceAccount, name: recover, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: recover-owner-commands, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: owner-commands }
+    subjects: [{ kind: ServiceAccount, name: recover, namespace: sso }]
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: recover-recover, namespace: sso }
+    roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: recover }
+    subjects: [{ kind: ServiceAccount, name: recover, namespace: sso }]

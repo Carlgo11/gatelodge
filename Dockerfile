@@ -22,6 +22,7 @@ COPY apps/iam/src apps/iam/src
 COPY apps/ssoctl/src apps/ssoctl/src
 COPY policies policies
 COPY deploy/dev/postgres/init.sh deploy/dev/postgres/
+COPY deploy/dev/compose.yml deploy/dev/
 USER 65532:65532
 ENTRYPOINT ["bun"]
 CMD ["apps/iam/src/main.ts"]

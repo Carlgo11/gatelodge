@@ -22,6 +22,14 @@ export interface Cluster {
   forbidden: string[];
   /** Any other object, by kind and name, and lists by kind. */
   objects: Record<string, unknown>;
+  /** How many of each component run. Without it, whatever "objects" says. */
+  replicas: Record<string, number> | null;
+  /** Of the issuer. */
+  hydraSystem: string;
+  /** Sign-outs that the issuer does not have yet. */
+  waiting: number;
+  pendingMigrations: number;
+  activeOwners: number;
   /** What a call says in place of its answer. The first whose words are all in it counts. */
   odd: Odd[];
   /** By component, container and "previous". */
@@ -48,6 +56,11 @@ export const EMPTY: Cluster = {
   silent: [],
   forbidden: [],
   objects: {},
+  replicas: null,
+  hydraSystem: "a".repeat(64),
+  waiting: 0,
+  pendingMigrations: 0,
+  activeOwners: 2,
   odd: [],
   logs: {},
 };
@@ -80,9 +93,9 @@ function inPod(state: Cluster, save: () => void, command: string[]) {
     answer("done", {
       applications: state.applications,
       status: {
-        pendingMigrations: 0,
-        owners: { active: 2, recovering: 0, bootstrapPending: false },
-        deliveries: { waiting: 0, failed: state.failed, oldestWaitingSince: null },
+        pendingMigrations: state.pendingMigrations,
+        owners: { active: state.activeOwners, recovering: 0, bootstrapPending: false },
+        deliveries: { waiting: state.waiting, failed: state.failed, oldestWaitingSince: null },
       },
     });
   else if (name === "owner-passkeys") {
@@ -100,6 +113,10 @@ function inPod(state: Cluster, save: () => void, command: string[]) {
       each.database ??= each.settings;
     }
     answer("done", { applications: state.applications });
+  } else if (name === "distrust-restored") {
+    if (id !== "--confirm=id.example.test") return answer("refused", { message: "Another host" });
+    state.activeOwners = 0;
+    answer("done", { restored: { people: 3, suspendedOwners: ["canary@example.test"] } });
   } else if (name === "retry-revocations") {
     console.log(`Queued again: ${state.failed}`);
     state.failed = 0;
@@ -121,6 +138,9 @@ function inPod(state: Cluster, save: () => void, command: string[]) {
 /** As Hydra v26.2.0 answers. */
 function hydra(state: Cluster, save: () => void, [verb = "", , id = ""]: string[]) {
   if (state.broken[`hydra ${verb}`] === "before") refuse("error: unexpected EOF");
+  if (verb === "list")
+    return print({ items: state.clients.map((client_id) => ({ client_id })), is_last_page: true });
+  if (id === "hydra.openid.id-token") return console.log(id);
   if (!state.clients.includes(id))
     refuse(
       '{\n  "error": "Unable to locate the resource",\n  "error_description": ""\n}\nFailed to execute API request, see error above.\ncommand terminated with exit code 1',
@@ -190,7 +210,61 @@ function main(folder: string, args: string[], quiet = false) {
     const key = `${kind}/${container}${args.includes("--previous") ? "/previous" : ""}`;
     return process.stdout.write(state.logs[key] ?? "");
   }
+  if (verb === "scale") {
+    const replicas = Number(args.find((one) => one.startsWith("--replicas="))?.split("=")[1]);
+    for (const one of args.filter((word) => word.startsWith("deployment/")))
+      if (state.replicas) state.replicas[one.replace("deployment/gatelodge-", "")] = replicas;
+    return save();
+  }
   if (verb !== "get") return refuse(`unexpected: ${args.join(" ")}`);
+  if (state.replicas && kind.startsWith("deployment")) {
+    const all = Object.entries(state.replicas).map(([component, replicas]) => ({
+      metadata: {
+        name: `gatelodge-${component}`,
+        labels: { "app.kubernetes.io/component": component },
+      },
+      spec: {
+        replicas,
+        template: {
+          spec: {
+            containers: [
+              {
+                name: component,
+                env: [
+                  {
+                    name: "SECRETS_SYSTEM",
+                    valueFrom: { secretKeyRef: { name: "keys", key: "hydra-system" } },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      status: { readyReplicas: replicas, updatedReplicas: replicas },
+    }));
+    return print(
+      kind === "deployments" ? { items: all } : all.find((one) => one.metadata.name === name),
+    );
+  }
+  if (state.replicas && kind === "secret")
+    return process.stdout.write(Buffer.from(state.hydraSystem).toString("base64"));
+  if (state.replicas && kind === "pods" && !args.some((one) => /component=|job-name=/.test(one)))
+    return print({
+      items: Object.entries(state.replicas).flatMap(([component, replicas]) =>
+        replicas > 0
+          ? [
+              {
+                metadata: {
+                  name: `${component}-pod`,
+                  uid: component,
+                  labels: { "app.kubernetes.io/component": component },
+                },
+              },
+            ]
+          : [],
+      ),
+    });
   if (kind === "cronjob")
     return print({
       metadata: { name, uid: "1", labels: { "helm.sh/chart": `gatelodge-${state.chart}` } },

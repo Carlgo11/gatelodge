@@ -29,7 +29,7 @@ export function describePlan(applications: ApplicationAnswer[]): string[] {
       : []),
   ]);
 }
-const planOf = async ({ read }: Operator) => {
+export const planOf = async ({ read }: Operator) => {
   const { applications, digest } = await read("plan-applications");
   if (!applications || !digest)
     throw new Stop(EXIT.cannotTell, ["The operator gave no whole plan. Nothing was changed"]);
@@ -54,7 +54,7 @@ const findOut = ({ target }: Operator, id: string) => [
   `Look with "${commands(target).ssoctl("app plan")}" what ${id} is now, or run it again`,
 ];
 /** What is still not as the settings say, whatever applying them can do about it. */
-const unfinished = ({ target }: Operator, applications: ApplicationAnswer[]) =>
+export const unfinished = ({ target }: Operator, applications: ApplicationAnswer[]) =>
   judgeApplications(applications)
     .filter(({ result, blocks }) => result === "wrong" && blocks)
     .map(({ message, fix }) => `  ${message}. ${commands(target).within(fix?.next ?? "")}`);

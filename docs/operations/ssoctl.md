@@ -1,6 +1,6 @@
 # `ssoctl`
 
-A program for whoever installs and runs Gatelodge. It runs on your computer with your own rights, uses the `helm` and `kubectl` you have, and leaves nothing running in the cluster.
+A program for whoever installs and runs Gatelodge. It runs on your computer with your own rights, uses the `helm`, `kubectl` and PostgreSQL programs you have, and leaves nothing running in the cluster.
 
 **Gatelodge is in early development, not audited and not ready for production.** There is no release yet, so [build it](../deployment/install.md#1-build-the-image-and-ssoctl) from a checkout. The commands of an ordinary installation are in [Install](../deployment/install.md) and [Upgrade](../deployment/upgrade.md). This page has the details.
 
@@ -22,6 +22,9 @@ A program you built yourself has the version `0.0.0`, like the chart in the chec
 | `policy test [FOLDER]` | Runs the tests in `policies/tests/` with the Cerbos of the chart | `helm`, `docker` |
 | `branding pack [FOLDER]` | Writes `branding/logo.png`, `.webp` or `.svg`, and `logo-dark`, to `generated/branding.yaml`. At most 96 KB together | |
 | `branding preview [FOLDER]` | Makes pages that [show your branding](../administration/branding.md#see-it-first), outside the folder | |
+| `backup create NEW_FOLDER --server "..."` | [Copies both databases](backup-restore.md#back-up) into a new private folder, with a manifest | `pg_dump`, `pg_restore`, `kubectl` |
+| `backup verify FOLDER` | Compares a backup with its manifest and restores it for a trial | `docker` |
+| `restore FOLDER --server "..."` | [Restores a backup](backup-restore.md#restore) step by step, and goes on where it stopped | `pg_restore`, `kubectl` |
 | `preflight [FOLDER]` | [Checks everything](#preflight) before you install or upgrade | `helm`, `kubectl` |
 | `owner init` | Makes the first owner and shows a [one-time code](#one-time-codes) | `kubectl` |
 | `owner rotate` | Gives the first owner a new code if the setup was never finished | `kubectl` |
@@ -40,7 +43,7 @@ A program you built yourself has the version `0.0.0`, like the chart in the chec
 
 - `--profile staging` adds `profiles/staging.yaml` as the last file.
 - `-n`, `--release` and `--context` choose the installation. Without them it is the release `gatelodge` in the namespace `gatelodge` of the current context. An empty `--context` is refused as wrong use.
-- `--json` prints the result for a program. The commands with `owner` do not have it.
+- `--json` prints the result for a program. `restore` and the commands with `owner` do not have it.
 - `policy pack` and `policy show` can do without Helm if you give them `--applications applications.json`, the catalog of the installation.
 
 | Exit code | Meaning |
@@ -141,6 +144,7 @@ Every check says `fine`, `wrong`, `warning` or `cannot tell`, and what it did no
 | Images | A pod starts each one |
 | Database | A pod connects as each of the five roles with the rules the chart will have, and looks for rights they should not have |
 | Network rules | Two pods connect, a rule stops them, and they connect again without it. This shows it for those two pods, not for every node |
+| Version | An earlier chart than the installed one is `wrong`, because [going back](../deployment/upgrade.md#roll-back) takes more than an upgrade |
 | Backup | Always `cannot tell` |
 
 The pods run with the image of the installation and the restrictions of the chart's own. They get no access to the cluster, and each container of the database check only the password of its role. They are removed afterwards. If that fails, they end after five minutes.
@@ -191,6 +195,13 @@ The commands with `owner` and `app`, `policy ask` and `retry-revocations` need t
 
 `status` asks `kubectl` only for the certificate in each Secret and never sees a private key. But Kubernetes knows no right for a part of a Secret, so **whoever has this right can read the keys and passwords too**. Without `get` on secrets, everything else works, and the certificates are `cannot tell`.
 
+`restore` needs both lists above, of the commands with `owner` and of `status`, and these. `backup create` uses `get` on deployments, configmaps and secrets. Without them it makes the backup and warns, because a restore then can't compare the version or the key:
+
+```yaml
+- { apiGroups: [apps], resources: [deployments], verbs: [get] }
+- { apiGroups: [apps], resources: [deployments/scale], verbs: [get, patch] }
+```
+
 `app remove` runs a command in the issuer's container. Whoever may do that has the whole administration of the issuer.
 
 `app secret` needs nothing in the cluster. It warns if others can write in the folder of the new file, because they could replace it. `config show --installed` needs `get` on configmaps.
@@ -229,4 +240,4 @@ The image of the installation has the same commands:
 docker run --rm --network none --user "$(id -u)" -v "$PWD/installation:/installation" -v "$PWD/applications.json:/applications.json:ro" "$image" apps/ssoctl/src/main.ts policy pack /installation --name office_1 --applications /applications.json
 ```
 
-It has neither `helm`, `kubectl` nor `docker`. What needs them answers `cannot tell`.
+It has neither `helm`, `kubectl`, `docker` nor the programs of PostgreSQL. What needs them answers `cannot tell`.

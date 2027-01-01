@@ -3,6 +3,7 @@
 import { chmod, mkdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { readMigrations } from "../apps/iam/src/migrations.ts";
 import { packageManager } from "../package.json";
 
 const ROOT = join(import.meta.dir, "..");
@@ -72,12 +73,16 @@ export async function build(
 ): Promise<string> {
   const outfile = join(resolve(folder), `ssoctl-${name}`);
   const embedded = await runtime(name);
+  const migrations = (await readMigrations(join(ROOT, "migrations/iam"))).map(
+    ({ name, sha256 }) => ({ name, sha256 }),
+  );
   try {
     await must([
       ...[process.execPath, "build", "--compile", `--target=bun-${name}`],
       ...[`--compile-executable-path=${embedded}`, ...flags],
       ...["--define", `SSOCTL_VERSION=${JSON.stringify(version)}`],
       ...["--define", `SSOCTL_CHART=${JSON.stringify(chart)}`],
+      ...["--define", `SSOCTL_MIGRATIONS=${JSON.stringify(migrations)}`],
       ...["apps/ssoctl/src/main.ts", "--outfile", outfile],
     ]);
   } finally {

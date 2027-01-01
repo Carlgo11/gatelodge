@@ -21,7 +21,7 @@ import type { DatabaseAnswer } from "./in-pod.ts";
 import { type ContainerStatus, interfaces, versions } from "./objects.ts";
 import { cannotPull, operatorTemplate, type Probe, Probes } from "./probes.ts";
 import { find, guarded } from "./programs.ts";
-import { checkInstallation, sameVersion } from "./settings.ts";
+import { checkInstallation, goingBack, sameVersion } from "./settings.ts";
 import { dateOf, Stop, tell } from "./terminal.ts";
 
 const DAY = 86_400_000;
@@ -51,7 +51,7 @@ export async function preflight(
   const installed = reachable
     ? await readInstalled(target)
     : { denied: "kubectl was not found, so nothing is known about the cluster" };
-  const { findings, resources, values } = await checkInstallation(
+  const { findings, resources, values, chart } = await checkInstallation(
     release,
     folder,
     profile,
@@ -61,7 +61,11 @@ export async function preflight(
     findings.push(cannotTell("Installed settings", `not compared with them: ${installed.denied}`));
   if ("missing" in installed)
     findings.push(fine("Installed settings", "none, so this is a first installation"));
-  if ("found" in installed) findings.push(sameVersion("installed chart", installed.found.chart));
+  if ("found" in installed) {
+    findings.push(sameVersion("installed chart", installed.found.chart));
+    const older = goingBack(installed.found.chart, chart);
+    if (older) findings.push(older);
+  }
 
   if (!resources || !values) {
     const why = "these need settings that the chart accepts";
@@ -77,9 +81,13 @@ export async function preflight(
   }
   // Always the same, so it must not decide what the others say together.
   findings.push(
-    cannotTell("Backup", "nothing here can see whether there is a recent one. Make one now", {
-      blocks: false,
-    }),
+    cannotTell(
+      "Backup",
+      "nothing here can see whether there is a recent one. Make one now with ssoctl backup create",
+      {
+        blocks: false,
+      },
+    ),
   );
   return report(findings);
 }

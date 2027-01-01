@@ -1,6 +1,7 @@
 // The operator's program. It has the rights of whoever starts it, and keeps none.
 import { parseArgs } from "node:util";
 import * as app from "./app.ts";
+import * as backup from "./backup.ts";
 import { pack as packBranding, preview } from "./branding.ts";
 import { chartOf, type Release } from "./chart.ts";
 import { requireName, type Target } from "./cluster.ts";
@@ -12,6 +13,7 @@ import { owner, ownerPasskeys } from "./owner.ts";
 import * as policy from "./policy.ts";
 import { askPolicies } from "./policy-ask.ts";
 import { preflight } from "./preflight.ts";
+import { restore } from "./restore.ts";
 import { clientSecret, create } from "./secrets.ts";
 import { status } from "./status.ts";
 import { EXIT, type Exit, Stop, safeJson, say, tell } from "./terminal.ts";
@@ -31,6 +33,7 @@ const OPTIONS = {
   all: { type: "boolean" },
   yes: { type: "boolean" },
   database: { type: "boolean" },
+  server: { type: "string" },
   json: { type: "boolean" },
 } as const;
 type Name = keyof typeof OPTIONS;
@@ -136,6 +139,27 @@ const COMMANDS: Record<string, Command> = {
     arguments: [0, 1],
     options: ["json", "profile"],
     run: (given, [folder = "."]) => preview(folder, given.profile),
+  },
+  "backup create": {
+    takes: "NEW_FOLDER",
+    about: "copy both databases, and say what the copy needs. Needs pg_dump",
+    arguments: [1, 1],
+    options: [...CLUSTER, "server", "json"],
+    run: (given, [folder = ""]) => backup.create(targetOf(given), folder, given.server),
+  },
+  "backup verify": {
+    takes: "FOLDER",
+    about: "compare a backup with its manifest, and restore it for a trial. Needs Docker",
+    arguments: [1, 1],
+    options: ["json"],
+    run: (_, [folder = ""]) => backup.verify(folder),
+  },
+  restore: {
+    takes: "FOLDER",
+    about: "restore a backup step by step. Goes on where it stopped. Needs pg_restore",
+    arguments: [1, 1],
+    options: [...CLUSTER, "server"],
+    run: (given, [folder = ""]) => restore(targetOf(given), folder, given.server),
   },
   preflight: {
     takes: "[FOLDER]",

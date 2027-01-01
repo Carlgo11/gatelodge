@@ -78,6 +78,15 @@ export const operatorAnswer = z.discriminatedUnion("result", [
     digest: z.string().optional(),
     /** Only from "owner-passkeys". After a change, as it is then. */
     ownerPasskeys: ownerPasskeys.optional(),
+    /** Only from "distrust-restored". */
+    restored: z
+      .strictObject({
+        /** Everyone who needs a new invitation or recovery. */
+        people: z.int().nonnegative(),
+        /** Addresses of owners who were suspended. Recovering them ends that. */
+        suspendedOwners: z.array(z.string()),
+      })
+      .optional(),
     /** Only from "status". */
     status: z
       .strictObject({

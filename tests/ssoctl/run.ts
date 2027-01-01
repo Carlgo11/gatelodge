@@ -18,6 +18,7 @@ import { codeFrom } from "../e2e/terminal.ts";
 import { type Access, accessOf, helm, jobs, noJob, PLACE, people, psql } from "./inside.ts";
 import { operate } from "./operate.ts";
 import { checkFolder, checkSafeStart, fillIn, SETTINGS } from "./program.ts";
+import { recover } from "./recover.ts";
 import { CHART, ctl, inTerminal, type Ran, type Tools, withTools } from "./tools.ts";
 
 const OWNER = "canary-owner@example.test";
@@ -318,6 +319,15 @@ async function renewals(cluster: Cluster, tools: Tools) {
   await operate(cluster, tools, folder, "renewals");
   await checkLogs(cluster);
 }
+async function restoring(cluster: Cluster, tools: Tools) {
+  const { folder, roles } = await ready(cluster, tools);
+  await psql(cluster, roles);
+  await helm(cluster, tools, folder, "install");
+  await makeOwner(cluster, tools);
+  step("the chart is installed, and the first owner has a code");
+  await recover(cluster, tools, folder);
+  await checkLogs(cluster);
+}
 async function checkLogs(cluster: Cluster) {
   const logs = await tryKubectl(cluster, [
     ...["logs", "-n", "sso", "-l", "app.kubernetes.io/name=gatelodge", "--all-containers"],
@@ -348,6 +358,7 @@ async function unenforced(cluster: Cluster, tools: Tools) {
 
 const PARTS: Record<string, (tools: Tools) => Promise<void>> = {
   everyday: (tools) => withCluster((cluster) => install(cluster, tools), FAST_SECRETS),
+  recover: (tools) => withCluster((cluster) => restoring(cluster, tools), FAST_SECRETS),
   others: async (tools) => {
     await checkSafeStart(tools);
     step("a hostile folder changes nothing");

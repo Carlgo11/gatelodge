@@ -8,6 +8,7 @@ if (!stacks || Bun.argv.length > 3) throw new Error("usage: verify.ts [--stacks=
 const lanes = [
   ["test:ssoctl everyday"],
   ["test:ssoctl others"],
+  ["test:ssoctl recover"],
   ["test:chart upgrade"],
   ["test:chart restore"],
   ["test:chart renew", "test:render", "test:chart replace"],

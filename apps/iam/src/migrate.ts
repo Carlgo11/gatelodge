@@ -1,6 +1,5 @@
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 import { SQL } from "bun";
+import { readMigrations } from "./migrations.ts";
 
 class MigrationError extends Error {
   override readonly name = "MigrationError";
@@ -11,10 +10,7 @@ class MigrationError extends Error {
  * Files run through EXECUTE, where PostgreSQL refuses transaction control such as COMMIT.
  */
 export async function migrate(sql: SQL, directory: string): Promise<string[]> {
-  const names = (await readdir(directory)).sort();
-  const misnamed = names.find((name) => !/^\d{4}_[a-z0-9_]+\.sql$/.test(name));
-  if (misnamed) throw new MigrationError(`${misnamed}: file name must look like 0001_name.sql`);
-  if (names.length === 0) throw new MigrationError("no migrations found");
+  const files = await readMigrations(directory);
 
   return sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('iam-migrations'))`;
@@ -23,28 +19,23 @@ export async function migrate(sql: SQL, directory: string): Promise<string[]> {
     const rows: { name: string; sha256: string }[] =
       await tx`SELECT name, sha256 FROM public.iam_migrations ORDER BY name`;
 
-    const files: { name: string; text: string }[] = [];
-    for (const name of names)
-      files.push({ name, text: await Bun.file(join(directory, name)).text() });
     for (const [index, row] of rows.entries()) {
       const file = files[index];
       if (file?.name !== row.name)
         throw new MigrationError(`${row.name}: applied migration is missing or out of order`);
-      if (digest(file.text) !== row.sha256)
+      if (file.sha256 !== row.sha256)
         throw new MigrationError(`${row.name}: applied migration was modified`);
     }
 
     const pending = files.slice(rows.length);
-    for (const { name, text } of pending) {
+    for (const { name, text, sha256 } of pending) {
       await tx`SELECT set_config('iam.migration', ${text}, true)`;
       await tx.unsafe("DO $run$ BEGIN EXECUTE current_setting('iam.migration'); END $run$");
-      await tx`INSERT INTO public.iam_migrations (name, sha256) VALUES (${name}, ${digest(text)})`;
+      await tx`INSERT INTO public.iam_migrations (name, sha256) VALUES (${name}, ${sha256})`;
     }
     return pending.map(({ name }) => name);
   });
 }
-
-const digest = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 if (import.meta.main) {
   const directory = process.argv[2];

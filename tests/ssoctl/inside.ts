@@ -46,6 +46,7 @@ export async function helm(
   tools: Tools,
   folder: string,
   action: "install" | "upgrade",
+  ...more: string[]
 ) {
   const validated = await ctl(tools, ["config", "validate", folder, "--chart", CHART, "--json"]);
   const { files } = JSON.parse(validated.out) as { files?: string[] };
@@ -53,6 +54,6 @@ export async function helm(
   await must([
     ...["env", "-i", `HOME=${tools.folder}`, `KUBECONFIG=${(await accessOf(cluster)).KUBECONFIG}`],
     ...[join(tools.bin, "helm"), action, "gatelodge", CHART, "-n", "sso", "--wait"],
-    ...["--timeout", "4m", ...files.flatMap((file) => ["-f", file])],
+    ...["--timeout", "4m", ...files.flatMap((file) => ["-f", file]), ...more],
   ]);
 }

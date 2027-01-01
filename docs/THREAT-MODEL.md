@@ -71,7 +71,9 @@ Hydra's admin API and Cerbos cannot check who calls them, so each listens on loo
 | A leaked certificate goes on working | There is no list of revoked ones. The guide replaces the private CA and restarts everything at once. The certificates of a year are long for an unnoticed leak | U2-8 |
 | Disclosure of secrets or personal data | Tests that search the logs, audit access for owners only, change records deleted with age | A04–A05 |
 | Traces of a change erased | The login service cannot delete change records, the worker only old ones. Neither can alter the audit log | A05 |
-| Loss of issuer, credentials or control plane | Offline recovery, and a rehearsed restore | I05, R01–R02 |
+| Loss of issuer, credentials or control plane | Offline recovery, and a rehearsed restore | I05, R01–R02, U4-6 |
+| A restore brings back what was revoked, or opens halfway | `ssoctl restore` keeps everything stopped until what came back is ended, also after a failure, and looks again before each stage. **Remains:** its progress is a file in the folder of the backup, so whoever can write there can make it skip a stage. They could change the backup itself too | U4-3 |
+| A backup that is read or replaced | Private files, no password in a command, verified TLS. `backup.json` finds damage. **Remains:** it is no signature, and a restore runs the dump with the highest rights. Encrypt and protect backups as you do the database | U4-1, U4-2 |
 
 ## Browser and request controls
 

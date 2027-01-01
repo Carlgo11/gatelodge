@@ -4,6 +4,19 @@
 
 Keep three things: both databases, the folder `secrets`, and your folder with the settings, the applications and what was generated. Keep the files of removed applications too, for as long as the oldest backup: only they close what it brings back. Encrypt the copies, because they hold names, addresses and password hashes.
 
+[`ssoctl`](ssoctl.md) copies both databases into a new folder that only you can read. It needs `pg_dump` and `pg_restore`, at least as new as the server. They take the password from `~/.pgpass` or `PGPASSWORD`, never from the command.
+
+```sh
+ssoctl backup create ../backup-monday --server "host=db.example.com user=postgres sslmode=verify-full sslrootcert=db-ca.crt"
+ssoctl backup verify ../backup-monday
+```
+
+- `backup.json` in it says when it was made, by which version, and what both files have to be. It also lets a restore recognize `hydra-system`, without holding it. It comes last, so a folder without it is not a backup.
+- `backup verify` compares the files with it, then restores both for real, in a database in Docker that nobody can reach and that is removed afterwards. Do that before you rely on a backup. Without Docker the answer is `cannot tell`.
+- **Whoever can change the folder can take over your database server**, because a restore runs what is in it with the highest rights. `backup.json` shows damage, not an attack: somebody who replaces a file can replace that too. Encrypt or sign the folder with what you use for your other backups.
+
+By hand, and without `backup.json`, which the guided restore needs:
+
 ```sh
 pg_dump "host=db.example.com user=postgres dbname=iam sslmode=verify-full sslrootcert=db-ca.crt" -Fc -f iam.dump
 pg_dump "host=db.example.com user=postgres dbname=hydra sslmode=verify-full sslrootcert=db-ca.crt" -Fc -f hydra.dump
@@ -14,6 +27,22 @@ pg_dump "host=db.example.com user=postgres dbname=hydra sslmode=verify-full sslr
 A backup also brings back whatever was revoked after it was made: lost passkeys, people who left, signing keys. So nothing in it is trusted. Everyone needs a new invitation, and the owner recovers first. Groups, what they may do, applications and the audit log stay. Nobody is in a group any more, and access that was given to someone directly has ended too.
 
 Use the chart you run now, also if the backup comes from an earlier version. The Secret `hydra-system` has to be the one from the time of the backup. Keep every other Secret as it is now, above all one you replaced after a leak.
+
+```sh
+ssoctl restore ../backup-monday --server "host=db.example.com user=postgres sslmode=verify-full sslrootcert=db-ca.crt"
+```
+
+`ssoctl restore` goes through [the steps below](#restore-by-hand) in their order. It runs only in a terminal.
+
+- **Before it stops anything**, it refuses a changed file, a backup from a later version, another `hydra-system` and an installation of another version. Then you type the name of the database server, and it replaces both databases.
+- **You run Helm, or let Argo CD do it.** It says when, and with what. Then it looks whether the migrations were made and whether everything runs.
+- **It asks what only you know**, such as whether an application should be open, and lists at the end what is left to do in the portal.
+- **If something fails, it stops there.** Until step 6 nobody can reach anything, and nothing from the backup can be used. The output says what to do and how to go on. It keeps how far it came in `restore.json`, beside the backup. Go on from the same folder. A load that was cut off is repeated from the start.
+- On a new database server first run `roles.sql`. On a new cluster first create the Secrets.
+
+It needs [these rights](ssoctl.md#rights-in-the-cluster) in the cluster, and the highest in the database.
+
+## Restore by hand
 
 1. **Stop everything that people or applications can reach.** If something applies the chart by itself, such as Argo CD or Flux, pause it first, or it starts everything again. Do not go on while any of these pods exists. Skip this step on a new cluster.
 

@@ -31,15 +31,28 @@ const ROLES = /<<'SQL'\n(.*?)^SQL$/ms.exec(initScript)?.[1];
 const random = () => crypto.getRandomValues(new Uint8Array(32));
 const hex = () => random().toHex();
 
+const newPasswords = () => ({
+  migrate: hex(),
+  runtime: hex(),
+  operator: hex(),
+  worker: hex(),
+  hydra: hex(),
+});
+/** The roles and empty databases, for psql. */
+export const rolesWith = (passwords: Record<string, string> = newPasswords()) =>
+  [
+    ...Object.entries(passwords).map(([role, value]) => `\\set ${role} '${value}'`),
+    "\\set ON_ERROR_STOP on",
+    // Whatever the server logs otherwise, it leaves out these statements and their passwords.
+    "SET log_statement = 'none';",
+    "SET log_min_duration_statement = -1;",
+    "SET log_min_error_statement = 'panic';",
+    ROLES,
+  ].join("\n");
+
 function contents(clients: string[]): Record<string, string> {
   if (!ROLES) throw new Error("the statements for the database are missing");
-  const passwords = {
-    migrate: hex(),
-    runtime: hex(),
-    operator: hex(),
-    worker: hex(),
-    hydra: hex(),
-  };
+  const passwords = newPasswords();
   const secret = (name: string, values: Record<string, string>) =>
     [
       "---",
@@ -65,19 +78,11 @@ function contents(clients: string[]): Record<string, string> {
       }),
       secret(CLIENTS, Object.fromEntries(clients.map((client) => [client, hex()]))),
     ].join(""),
-    "roles.sql": [
-      ...Object.entries(passwords).map(([role, value]) => `\\set ${role} '${value}'`),
-      "\\set ON_ERROR_STOP on",
-      // Whatever the server logs otherwise, it leaves out these statements and their passwords.
-      "SET log_statement = 'none';",
-      "SET log_min_duration_statement = -1;",
-      "SET log_min_error_statement = 'panic';",
-      ROLES,
-    ].join("\n"),
+    "roles.sql": rolesWith(passwords),
   };
 }
 
-const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+export const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 /** Secrets in a folder that is kept in Git, or meant to be, are soon everywhere. */
 function requireApart(parent: string): void {
   for (let folder = parent; ; folder = dirname(folder)) {
@@ -90,7 +95,7 @@ function requireApart(parent: string): void {
 }
 
 /** The real place of something new, if secrets may be kept there. */
-function placeFor(target: string): string {
+export function placeFor(target: string): string {
   const path = resolve(target);
   let parent: string;
   try {

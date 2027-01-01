@@ -4,7 +4,7 @@ There is only one login service, because it counts sign-in attempts in memory. I
 
 ## Upgrade
 
-1. **[Back up](../operations/backup-restore.md#back-up).**
+1. **[Back up](../operations/backup-restore.md#back-up)** with `ssoctl backup create`, and try the copy with `ssoctl backup verify`.
 2. **Get the new version**, if there is one: update the checkout, [build](install.md#1-build-the-image-and-ssoctl) the image and `ssoctl` again, and write the new digest into `installation.yaml`. Program, chart and image belong together. For a change of settings only, skip this.
 3. **Check.** `config validate` also prints the files in the order Helm needs.
 

@@ -2,7 +2,7 @@
 import { isAbsolute } from "node:path";
 import { EXIT, quoted, Stop } from "./terminal.ts";
 
-export type Program = "kubectl" | "helm" | "docker";
+export type Program = "kubectl" | "helm" | "docker" | "pg_dump" | "pg_restore";
 export interface Ran {
   code: number;
   stdout: string;
@@ -82,13 +82,13 @@ const CLUSTER_SECONDS = 60;
 export async function run(
   program: Program,
   args: string[],
-  input?: string,
+  input?: string | Blob,
   /** The programs that work here, and do not only ask the cluster, take as long as they need. */
   seconds = program === "kubectl" ? CLUSTER_SECONDS : undefined,
 ): Promise<Ran> {
   const enough = guard?.enough;
   const child = Bun.spawn([need(program), ...args], {
-    stdin: input === undefined ? "ignore" : Buffer.from(input),
+    stdin: typeof input === "string" ? Buffer.from(input) : (input ?? "ignore"),
     stdout: "pipe",
     stderr: "pipe",
     // Out of reach of Ctrl-C, so that it never cuts off a change that is then unknown, or a clean-up.

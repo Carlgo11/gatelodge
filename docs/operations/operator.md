@@ -16,7 +16,7 @@ A few things can only be done offline, by whoever may deploy the service. They r
 | `remove-application ID --confirm=ID` | `app remove` | The first half of [removing one](../administration/applications.md#remove-an-application), only if its file says `state: removed`. The other half is at the issuer |
 | `status` | `status --database` | Shows missing migrations, the owners as numbers, waiting and failed sign-outs, and the plan. Names no person |
 | `retry-revocations` | `retry-revocations` | Queues [failed sign-outs](troubleshooting.md#sign-outs-are-not-delivered) at the issuer again |
-| `distrust-restored` | | Ends all access that [a restored backup](backup-restore.md#restore) brought back |
+| `distrust-restored` | part of `restore` | Ends all access that [a restored backup](backup-restore.md#restore) brought back. Asks for the login host, or takes it as `--confirm=HOST` |
 
 ## In Kubernetes
 

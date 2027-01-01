@@ -62,7 +62,7 @@ export async function backUp(cluster: Cluster) {
 export async function restore(cluster: Cluster, gone: string, ...image: string[]) {
   const [stop, load, migrate, issuer, waiting, clients, start, ...more] = await commandsOf(
     "operations/backup-restore.md",
-    "## Restore",
+    "## Restore by hand",
   );
   if (!stop || !load || !migrate || !issuer || !waiting || !clients || !start || more.length > 0)
     throw new Error("the restore steps in the guide changed");

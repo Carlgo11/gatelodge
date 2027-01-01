@@ -40,6 +40,8 @@ export interface Checked {
   /** What the chart makes of it. Missing if it refuses, or without Helm. */
   resources?: Resource[];
   values?: Record<string, unknown>;
+  /** The version of the chart. */
+  chart?: string;
 }
 
 /** Everything about the settings that can be known, with or without what is installed. */
@@ -62,11 +64,12 @@ export async function checkInstallation(
   const { policies, hosts, stopped, branding, applications = {} } = values as Values;
   const emergency = Boolean(policies?.recovery || stopped);
   findings.push(...(await generated(release, installation, emergency)), ...secretLooking(values));
-  findings.push(sameVersion("chart", (await chartFacts(release)).version));
+  const { version: chart } = await chartFacts(release);
+  findings.push(sameVersion("chart", chart));
   const made = await render(release, installation);
   if ("refused" in made) {
     findings.push(wrong("Settings", "the chart refuses them", { details: made.refused }));
-    return { findings, values };
+    return { findings, values, chart };
   }
   const { resources } = made;
   const config = configMap(resources, `${release.name}-config`);
@@ -101,7 +104,7 @@ export async function checkInstallation(
       }),
     );
   findings.push(await checkPolicies(release, resources, config["applications.json"] ?? "[]"));
-  return { findings, resources, values };
+  return { findings, resources, values, chart };
 }
 
 /** Reading goes on with another version. Changing something does not. */
@@ -111,6 +114,18 @@ export const sameVersion = (what: string, version: string): Finding =>
     : wrong("Version", `the ${what} is ${version}, and this program is ${VERSION}. Use the same`, {
         blocks: false,
       });
+
+/** The database goes only forward. */
+export const goingBack = (installed: string, wanted: string | undefined): Finding | null =>
+  wanted !== undefined &&
+  /^\d+\.\d+\.\d+/.test(installed) &&
+  /^\d+\.\d+\.\d+/.test(wanted) &&
+  Bun.semver.order(wanted, installed) < 0
+    ? wrong(
+        "Version",
+        `${installed} is installed, and ${wanted} is earlier. Going back is not supported, because the earlier one doesn't know the newer tables. Correct what is wrong in a later version, or read docs/deployment/upgrade.md#roll-back`,
+      )
+    : null;
 
 async function generated(
   release: Release,

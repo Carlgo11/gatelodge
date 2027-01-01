@@ -92,6 +92,7 @@ const ABOUT_APPLICATIONS = {
   "remove-application": "ID --confirm=ID",
   status: "",
   "owner-passkeys": "[1-5] [--expect=NOW,FEWER]",
+  "distrust-restored": "[--confirm=LOGIN_HOST]",
 } as const;
 type AboutApplications = keyof typeof ABOUT_APPLICATIONS;
 const isAbout = (name: string): name is AboutApplications =>
@@ -119,11 +120,13 @@ interface Given {
   expected?: { openSessions: number; grants: number } | undefined;
   owners?: { wanted: number; shown?: { needed: number; fewer: number } | undefined } | undefined;
   digest?: string | undefined;
+  /** The login host, typed for another program. */
+  host?: string | undefined;
 }
 /** Null if it is not exactly how the command is used. */
 function given(): Given | null {
   if (!isAbout(name))
-    return rest.length === 0 && (command || [REGISTER, RETRY, RESTORED].includes(name))
+    return rest.length === 0 && (command || [REGISTER, RETRY].includes(name))
       ? { json: false }
       : null;
   try {
@@ -142,6 +145,10 @@ function given(): Given | null {
     if (more.length > 0 || (id !== undefined && !takesId && name !== OWNERS)) return null;
     // Only a person can be asked for it.
     if (id === undefined && takesId && (json || name === "remove-application")) return null;
+    if (name === RESTORED)
+      return expect !== undefined || (json && confirm === undefined)
+        ? null
+        : { json, host: confirm };
     if (name === "remove-application" ? confirm !== id : confirm !== undefined) return null;
     if (name === "apply-applications" && expect !== undefined)
       return /^[0-9a-f]{64}$/.test(expect) ? { json, digest: expect } : null;
@@ -167,9 +174,7 @@ function given(): Given | null {
 }
 const asked = given();
 if (!asked || !SSO_CONFIG || !SSO_OPERATOR_PASSWORD_FILE) {
-  console.error(
-    `Usage: operator ${[...Object.keys(commands), REGISTER, RETRY, RESTORED].join(" | ")}`,
-  );
+  console.error(`Usage: operator ${[...Object.keys(commands), REGISTER, RETRY].join(" | ")}`);
   for (const [about, takes] of Object.entries(ABOUT_APPLICATIONS))
     console.error(`       operator ${[about, takes, "[--json]"].filter(Boolean).join(" ")}`);
   console.error("Set SSO_CONFIG and SSO_OPERATOR_PASSWORD_FILE.");
@@ -247,8 +252,20 @@ async function aboutOwners(context: Context, { json, owners }: Given) {
   if (json) return answer({ result, ownerPasskeys: await ownerPasskeys(context) });
   console.log(`${needsPasskeys(wanted)}${result === "nothing" ? " already" : ""}`);
 }
+async function distrust(context: Context, { json, host: typed }: Given) {
+  const host = new URL(config.loginOrigin).host;
+  if (!json)
+    console.log("Ends every passkey, password, invitation, session and membership of everyone.");
+  if ((typed ?? ask(`Type ${host} to do this:`)) !== host) throw new Refused("invalid_input");
+  const { count: people, suspendedOwners } = await distrustRestored(context);
+  if (json) return answer({ result: "done", restored: { people, suspendedOwners } });
+  console.log(`People who need a new invitation or recovery: ${people}`);
+  for (const email of suspendedOwners)
+    console.log(`This owner was suspended. Recovering them ends that: ${email}`);
+  console.log("Next: go on with the restore steps in docs/operations/backup-restore.md.");
+}
 async function aboutApplications(
-  name: Exclude<AboutApplications, typeof OWNERS>,
+  name: Exclude<AboutApplications, typeof OWNERS | typeof RESTORED>,
   context: Context,
   { id, json, expected, digest: seen }: Given,
 ) {
@@ -331,18 +348,10 @@ try {
     );
   } else if (isAbout(name)) {
     if (name === OWNERS) await aboutOwners(context, asked);
+    else if (name === RESTORED) await distrust(context, asked);
     else await aboutApplications(name, context, asked);
   } else if (name === RETRY) {
     console.log(`Queued again: ${await retryFailedWork(context)}`);
-  } else if (name === RESTORED) {
-    console.log("Ends every passkey, password, invitation, session and membership of everyone.");
-    const host = new URL(config.loginOrigin).host;
-    if (ask(`Type ${host} to do this:`) !== host) throw new Refused("invalid_input");
-    const { count, suspendedOwners } = await distrustRestored(context);
-    console.log(`People who need a new invitation or recovery: ${count}`);
-    for (const email of suspendedOwners)
-      console.log(`This owner was suspended. Recovering them ends that: ${email}`);
-    console.log("Next: go on with the restore steps in docs/operations/backup-restore.md.");
   } else {
     const { configured, catalog, methods } = await settings();
     const results = await applyCatalog(context, configured, catalog, methods);

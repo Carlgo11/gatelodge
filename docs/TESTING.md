@@ -20,7 +20,7 @@ Start with a test that fails for the right reason, then make it pass. Test the d
 | `bun run test:render` | The rendered Helm chart and its nginx, without a cluster | Yes |
 | `bun run test:chart` | Installs, uses, upgrades and removes the Helm chart in disposable clusters, one for each part and two at a time. `bun run test:chart restore` runs one part: `upgrade`, `restore`, `renew` for the certificates of single services, `ca`, or `replace` for requests while the login service is replaced | Yes |
 | `bun run test:evaluate` | Starts the [evaluation site](getting-started/evaluate.md) from its one file in an empty folder, follows the guide in a browser, restarts and removes it | Yes |
-| `bun run test:ssoctl` | Builds `ssoctl`, starts it in a hostile folder, and uses it with the real Helm and kubectl in three disposable clusters. One of them does not enforce network policies. Downloads Bun's official program once. The parts are `everyday` and `others` | Yes |
+| `bun run test:ssoctl` | Builds `ssoctl`, starts it in a hostile folder, and uses it with the real Helm and kubectl in four disposable clusters. One of them does not enforce network policies. Downloads Bun's official program once. The parts are `everyday`, `others` and `recover` | Yes |
 | `bun run verify` | All of the above and `bun audit`. Prints the versions used. `--stacks=2` limits how many use Docker at once | Yes |
 
 - `bun run test:db tests/db/groups.test.ts` runs one file.
@@ -132,6 +132,12 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 | W4-5 | DB | People and groups come in pages of 50. |
 | W5-1 | Unit/DB | With every setting of the branding given, Administration and the confirmation of its changes load no image and no color of the organization. They say its name and keep its text for help. |
 | W5-2 | Unit/DB | Sign-in and My apps can look different. What is missing comes from the shared settings. Without any setting all pages look like Gatelodge. |
+| U4-1 | Unit/Chart | `ssoctl backup create` makes a private folder with a manifest, or leaves none. It takes no password as an argument and refuses a connection that somebody could read. |
+| U4-2 | Unit/Chart | `ssoctl backup verify` refuses a changed or missing file, and restores a good backup for real where nobody can reach it. Without Docker it cannot tell. |
+| U4-3 | Unit/Chart | A restore that fails or is cut off leaves everything closed, says so, and goes on there. Nothing starts before what came back is ended. |
+| U4-4 | Unit | Changed files, a backup from a later version and another `hydra-system` are refused before anything stops. `preflight` refuses an earlier chart. |
+| U4-5 | Unit/Chart | The restore asks a person what only they know, checks the answer where it can, and lists the reviews in the portal. |
+| U4-6 | Chart | After a lost database a whole restore in a cluster ends with an installation that runs, with only the rights the guide names. |
 | W5-3 | Unit/Chart | A logo of another kind than its name says, or two that are too large together, are refused before an upgrade and by `ssoctl`, with the setting named. |
 | W5-4 | Unit | Text keeps its contrast with extreme colors. The background is only behind the sign-in pages, and the service starts without it if it is missing. |
 | W5-6 | Unit | The mark of Gatelodge at the foot stands only beside an organization's branding, and can be turned off. |
@@ -143,6 +149,7 @@ GitHub runs the suites on each push to `main` and each pull request, except `tes
 - U1-2: the suite uses Helm. Argo CD 3.6 and Flux 2.10 were tried once by hand, with another login host and with policies that were left out. Nobody tried a list of applications or a whole installation with them. The settings of an earlier chart are imitated by removing the line that only the new chart writes.
 - U2-5: the restored database in the suite is a copy of the rows. The chart suite restores a real dump, but checks the closed application there through the plan only.
 - U2-9: deleting the client at the issuer is a step by hand and not part of the case.
+- U4: the suite gives `ssoctl` the programs of PostgreSQL from a container, and reaches the server through a tunnel. Nobody has restored a large database, one of a provider, or an installation that Argo CD or Flux applies.
 - **R02** covers signing keys. The password key and Hydra's system secret cannot be replaced yet.
 - X01 is tested with stand-ins, because no signal source or third sign-in method exists. A source that blocks the whole process, or misuses its privileges, is not covered. Review has to catch that.
 - P06: the service refuses `none` and `has(`, but not every other way to write a policy that allows what is unknown. [Test each denied case without signals](AUTHORIZATION.md#policies).

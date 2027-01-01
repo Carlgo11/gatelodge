@@ -8,4 +8,5 @@
 !apps/ssoctl/src
 !policies
 !deploy/dev/postgres/init.sh
+!deploy/dev/compose.yml
 !migrations/iam

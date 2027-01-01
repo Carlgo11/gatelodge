@@ -29,7 +29,19 @@ export const deployment = z.object({
         containers: z.array(
           z.object({
             name: z.string(),
-            env: z.array(z.object({ name: z.string(), value: z.string().optional() })).optional(),
+            env: z
+              .array(
+                z.object({
+                  name: z.string(),
+                  value: z.string().optional(),
+                  valueFrom: z
+                    .object({
+                      secretKeyRef: z.object({ name: z.string(), key: z.string() }).optional(),
+                    })
+                    .optional(),
+                }),
+              )
+              .optional(),
             volumeMounts: z.array(z.object({ name: z.string() })).optional(),
           }),
         ),
@@ -166,3 +178,4 @@ export const interfaces = z.object({
   ),
 });
 export const issuerClient = z.object({ client_id: z.string() });
+export const issuerClients = z.object({ items: z.array(issuerClient), is_last_page: z.boolean() });
