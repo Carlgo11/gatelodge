@@ -9,6 +9,7 @@ import { type Config, isLoginOrigin, PORTAL_CLIENT, resolveSite } from "../confi
 import { correlation } from "../correlation.ts";
 import { canonicalEmail, redeem } from "../enrollment.ts";
 import { type Issuer, StaleChallenge } from "../issuer.ts";
+import { countRefusal } from "../metrics.ts";
 import { type MyApps, showMyApps } from "../myself.ts";
 import { ownerNeeds } from "../owner-passkeys.ts";
 import {
@@ -178,7 +179,8 @@ export function createApp({
   // Anyone can cause these without signing in. Each kind has a count of its own, so that nobody can
   // fill the log with one or hide another behind it.
   const refusals = new AttemptLimit(10);
-  const logRefusal = (line: object) => {
+  const logRefusal = (line: { signInRefused: string } | { issuerRefused: string }) => {
+    countRefusal("signInRefused" in line ? line.signInRefused : line.issuerRefused);
     if (refusals.allow(JSON.stringify(line), now()))
       log({ at: now().toISOString(), correlationId: correlation(), ...line });
   };

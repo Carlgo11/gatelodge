@@ -18,6 +18,9 @@ data:
   {{- range $name := list "iam.conf" "hydra-admin.conf" "pdp.conf" "certificates.sh" }}
   {{ $name }}: |
     {{- $.Files.Get (printf "files/nginx/%s" $name) | nindent 4 }}
+    {{- if and (eq $name "iam.conf") $.Values.metrics.enabled }}
+      {{- $.Files.Get "files/nginx/metrics.conf" | nindent 4 }}
+    {{- end }}
   {{- end }}
 {{- if or (include "sso.logo" .) (include "sso.logoDark" .) }}
 binaryData:

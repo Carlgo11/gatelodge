@@ -72,6 +72,12 @@ networkPolicy:
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
       podSelector: { matchLabels: { k8s-app: kube-dns } }
 
+# Numbers for a monitoring system on port 8448 of the login service. See docs/operations/metrics.md.
+metrics:
+  enabled: false
+  # Who may ask, as NetworkPolicy peers. Nobody by default. They also need the certificate "metrics".
+  from: []
+
 # Applications people sign in to, by client ID. Best in a file of its own for each, given with another
 # -f. See docs/administration/applications.md. After a change, run "operator register-applications".
 # For example:

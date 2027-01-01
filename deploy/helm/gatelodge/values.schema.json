@@ -67,7 +67,15 @@
           "type": "string",
           "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
           "not": {
-            "enum": ["iam", "edge", "pdp", "hydra-admin", "hydra-provisioner", "revocation-worker"]
+            "enum": [
+              "iam",
+              "edge",
+              "pdp",
+              "hydra-admin",
+              "hydra-provisioner",
+              "revocation-worker",
+              "metrics-reader"
+            ]
           }
         },
         "name": {
@@ -374,6 +382,19 @@
       },
       "required": ["applications", "dns"]
     },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/peers"
+        }
+      },
+      "required": ["enabled", "from"]
+    },
     "applications": {
       "type": ["object", "array"],
       "propertyNames": {
@@ -648,6 +669,7 @@
     "edge",
     "certificates",
     "networkPolicy",
+    "metrics",
     "applications",
     "portal",
     "sessions",

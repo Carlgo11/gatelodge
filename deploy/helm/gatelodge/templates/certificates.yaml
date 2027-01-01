@@ -38,6 +38,9 @@ spec:
   (list "edge" "edge")
   (list "worker" "revocation-worker")
   (list "provision" "hydra-provisioner") }}
+{{- if .Values.metrics.enabled }}
+  {{- $certificates = append $certificates (list "metrics" "metrics-reader") }}
+{{- end }}
 {{- range include "sso.applications" . | fromJson }}
   {{- /* A removed one gets no new certificate, and nobody else its name. */}}
   {{- if ne (include "sso.state" .) "removed" }}

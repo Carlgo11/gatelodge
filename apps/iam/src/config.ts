@@ -29,7 +29,15 @@ const absolutePath = z.string().regex(/^\/[^\0]*$/, "must be an absolute path");
 const identifier = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/i, "must be a plain identifier");
 
 /** Workload names the deployment itself uses. A client must never hold one. */
-const RESERVED = ["iam", "edge", "pdp", "hydra-admin", "hydra-provisioner", "revocation-worker"];
+const RESERVED = [
+  "iam",
+  "edge",
+  "pdp",
+  "hydra-admin",
+  "hydra-provisioner",
+  "revocation-worker",
+  "metrics-reader",
+];
 // Lowercase only, because some proxies compare certificate names without regard to case.
 const serviceIdentity = z
   .string()
@@ -102,6 +110,8 @@ const schema = z
       .optional(),
     /** Calls one application may make to the private API each minute. Every decision is recorded. */
     checksPerMinute: z.int().min(60).max(1_000_000).default(3000),
+    /** Offers numbers for a monitoring system to the proxy beside this service. */
+    metrics: z.boolean().default(false),
     database: z.strictObject({
       host: databaseHost,
       port: z.int().min(1).max(65535),

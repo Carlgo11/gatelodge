@@ -137,9 +137,8 @@ export interface Surroundings {
   random: () => number;
 }
 
-/** Returns the look at the files, for a timer. The first one says what is loaded. */
-export function watcher({ files, ...loaded }: Loaded, around: Surroundings): () => Promise<void> {
-  const { log, now } = around;
+/** What is in use, by file. */
+function inUse(loaded: Contents): [File, X509Certificate][] {
   const used: [File, X509Certificate][] = [
     ["client", new X509Certificate(loaded.certificate)],
     ...loaded.roots.map((pem): [File, X509Certificate] => ["service-ca", new X509Certificate(pem)]),
@@ -148,6 +147,20 @@ export function watcher({ files, ...loaded }: Loaded, around: Surroundings): () 
     const roots = bundle(loaded.database);
     if (roots.length > 0) used.push(["database-ca", longest(roots)]);
   }
+  return used;
+}
+/** When each of them ends. Of several for one purpose, the first to end. */
+export function certificateEnds(loaded: Contents): [File, Date][] {
+  const first = new Map<File, number>();
+  for (const [file, one] of inUse(loaded))
+    first.set(file, Math.min(first.get(file) ?? Number.POSITIVE_INFINITY, ends(one)));
+  return [...first].map(([file, at]) => [file, new Date(at)]);
+}
+
+/** Returns the look at the files, for a timer. The first one says what is loaded. */
+export function watcher({ files, ...loaded }: Loaded, around: Surroundings): () => Promise<void> {
+  const { log, now } = around;
+  const used = inUse(loaded);
   const about = (event: CertificateEvent["event"], file: File, certificate: X509Certificate) =>
     log({ event, file, expiresAt: new Date(ends(certificate)).toISOString() });
   const firstEnd = Math.min(...used.map(([, certificate]) => ends(certificate)));

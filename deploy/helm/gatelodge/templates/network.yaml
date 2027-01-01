@@ -112,3 +112,18 @@ spec:
     - from: {{ toJson . }}
       ports: [{ port: 8447, protocol: TCP }]
 {{- end }}
+{{- if .Values.metrics.enabled }}
+{{- with .Values.metrics.from }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "sso.metadata" (list $root "metrics") | nindent 2 }}
+spec:
+  {{- include "sso.peer" (list $root "iam") | nindent 2 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from: {{ toJson . }}
+      ports: [{ port: 8448, protocol: TCP }]
+{{- end }}
+{{- end }}

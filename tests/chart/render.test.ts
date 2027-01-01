@@ -368,6 +368,19 @@ test("D01 a package holds the policies themselves and no tests", async () => {
   );
 });
 
+test("U3-2 without metrics there is no port, rule, certificate or listener for them", async () => {
+  expect(
+    parseConfig(JSON.parse(find("ConfigMap", "config").data?.["iam.json"] ?? "")).metrics,
+  ).toBe(true);
+  const off = await template("--set", "metrics.enabled=false");
+  expect(off).not.toMatch(/8448|3002|metrics/);
+  // Turned on without saying for whom lets nobody in.
+  const nobody = parse(await template("--set-json", "metrics.from=[]"));
+  const rules = (from: Resource[]) =>
+    from.filter(({ kind, metadata }) => kind === "NetworkPolicy" && /metrics/.test(metadata.name));
+  expect([rules(resources).length, rules(nobody).length]).toEqual([1, 0]);
+});
+
 test("D01 certificates name exactly the known workloads", async () => {
   const leaves = resources
     .filter((r) => r.kind === "Certificate" && !r.spec?.isCA)
@@ -379,6 +392,7 @@ test("D01 certificates name exactly the known workloads", async () => {
     "hydra-provisioner client auth",
     "iam client auth",
     "iam-server server auth",
+    "metrics-reader client auth",
     "pdp server auth",
     "revocation-worker client auth",
   ]);

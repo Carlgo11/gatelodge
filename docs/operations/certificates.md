@@ -180,6 +180,7 @@ Set `certificates.certManager: false` and make these Secrets, each with `tls.crt
 | `gatelodge-edge-tls` | `edge` | client | |
 | `gatelodge-worker-tls` | `revocation-worker` | client | |
 | `gatelodge-provision-tls` | `hydra-provisioner` | client | |
+| `gatelodge-metrics-tls`, only with [metrics](metrics.md) | `metrics-reader` | client | |
 | `gatelodge-app-NAME-tls` | the application's `serviceIdentity` | client | |
 
 New files are checked against this table, and refused if a name is missing.

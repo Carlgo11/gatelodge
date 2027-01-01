@@ -63,6 +63,7 @@ spec:
         - { name: worker, mountPath: /secrets/worker }
         - { name: provision, mountPath: /secrets/provision }
         - { name: demo, mountPath: /secrets/demo }
+        - { name: metrics, mountPath: /secrets/metrics }
         - { name: unknown, mountPath: /secrets/unknown }
         - { name: foreign, mountPath: /secrets/foreign }
   volumes:
@@ -72,5 +73,6 @@ spec:
     - { name: worker, secret: { secretName: gatelodge-worker-tls } }
     - { name: provision, secret: { secretName: gatelodge-provision-tls } }
     - { name: demo, secret: { secretName: gatelodge-app-demo-tls } }
+    - { name: metrics, secret: { secretName: gatelodge-metrics-tls } }
     - { name: unknown, secret: { secretName: unknown-tls } }
     - { name: foreign, secret: { secretName: foreign-tls } }

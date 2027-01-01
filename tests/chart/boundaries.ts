@@ -3,7 +3,7 @@ import { type Cluster, kubectl, tryKubectl, until } from "./cluster.ts";
 import { psql } from "./setup.ts";
 import { check, equal } from "./steps.ts";
 
-const PORTS = [3000, 3001, 3592, 3593, 4444, 4445, 8443, 8444, 8445, 8446, 8447];
+const PORTS = [3000, 3001, 3002, 3592, 3593, 4444, 4445, 8443, 8444, 8445, 8446, 8447, 8448];
 const LOGIN = "/admin/oauth2/auth/requests/login?login_challenge=unknown";
 const CHECK = "/internal/v1/check";
 const METADATA = "/.well-known/openid-configuration";
@@ -61,7 +61,11 @@ export async function checkBoundaries(cluster: Cluster) {
   const callers: [string, string[], string[]][] = [
     ["a stranger", ["-n", "elsewhere", "stranger"], ["edge:8443"]],
     ["a neighbor in the same namespace", ["-n", "sso", "neighbor"], ["edge:8443"]],
-    ["an application", ["-n", "applications", "application"], ["edge:8443", "iam:8447"]],
+    [
+      "an application",
+      ["-n", "applications", "application"],
+      ["edge:8443", "iam:8447", "iam:8448"],
+    ],
     ["the edge", inPod("edge", "edge"), ["hydra:8444", "iam:8446"]],
     [
       "the login service",
@@ -115,6 +119,17 @@ export async function checkBoundaries(cluster: Cluster) {
     ["edge", "POST", "iam:8447", CHECK, 403],
     // Known, but nobody has that session.
     ["demo", "POST", "iam:8447", CHECK, 401],
+    ["metrics", "GET", "iam:8448", "/metrics", 200],
+    ["metrics", "POST", "iam:8448", "/metrics", 403],
+    ["metrics", "GET", "iam:8448", "/login", 404],
+    // It opens nothing else, and no other opens this.
+    ["metrics", "POST", "iam:8447", CHECK, 403],
+    ["metrics", "GET", "iam:8446", "/login", 403],
+    ["metrics", "GET", "hydra:8445", LOGIN, 403],
+    ["metrics", "POST", "cerbos:8443", "/api/check/resources", 403],
+    ["demo", "GET", "iam:8448", "/metrics", 403],
+    ["iam", "GET", "iam:8448", "/metrics", 403],
+    ["edge", "GET", "iam:8448", "/metrics", 403],
     // No certificate, one from another CA with the right name, and one that is only for servers.
     ...["nobody", "foreign", "iam-server"].flatMap(
       (identity): [string, string, string, string, number][] => [
@@ -123,6 +138,7 @@ export async function checkBoundaries(cluster: Cluster) {
         [identity, "POST", "cerbos:8443", "/api/check/resources", 400],
         [identity, "GET", "iam:8446", "/login", 400],
         [identity, "POST", "iam:8447", CHECK, 400],
+        [identity, "GET", "iam:8448", "/metrics", 400],
       ],
     ),
   ];

@@ -25,3 +25,8 @@ applications:
 networkPolicy:
   applications:
     - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: applications } }
+# Off by default, which render.test.ts looks at.
+metrics:
+  enabled: true
+  from:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: applications } }

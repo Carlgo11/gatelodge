@@ -65,7 +65,7 @@ It must use OpenID Connect with PKCE and a client secret, and be content with a 
 - SAML, LDAP, or sign-in through another identity provider.
 - Administrators with limited rights. There are owners and everybody else.
 - Email. It sends none.
-- Metrics, alerts, or an administration API for scripts.
+- An administration API for scripts.
 - Run without interruption during an upgrade, or on two nodes at once.
 - Languages other than English.
 
@@ -77,7 +77,7 @@ It must use OpenID Connect with PKCE and a client secret, and be content with a 
 | Install it | [Kubernetes](docs/deployment/install.md) · [plain Helm and GitOps](docs/deployment/gitops.md) · [upgrade and roll back](docs/deployment/upgrade.md) |
 | Connect an application | [The first one](docs/getting-started/first-application.md) · [compatibility](docs/integrations/compatibility.md) · [what an application must do](docs/integrations/requirements.md) · [live checks and step-up](docs/integrations/check-api.md) |
 | Manage it | [People and access](docs/administration/people.md) · [applications](docs/administration/applications.md) · [the portal](docs/administration/portal.md) · [your own policies](docs/administration/policies.md) · [branding](docs/administration/branding.md) |
-| Operate it | [Back up and restore](docs/operations/backup-restore.md) · [certificates and keys](docs/operations/certificates.md) · [`ssoctl`](docs/operations/ssoctl.md) · [operator commands](docs/operations/operator.md) |
+| Operate it | [Back up and restore](docs/operations/backup-restore.md) · [certificates and keys](docs/operations/certificates.md) · [metrics](docs/operations/metrics.md) · [`ssoctl`](docs/operations/ssoctl.md) · [operator commands](docs/operations/operator.md) |
 | Find out what is wrong | [Troubleshooting](docs/operations/troubleshooting.md) |
 | Know how it works | [Architecture and settings](docs/ARCHITECTURE.md) · [accounts and sign-in](docs/IDENTITY.md) · [authorization](docs/AUTHORIZATION.md) · [OIDC](docs/OIDC.md) · [storage](docs/DATA.md) · [threat model](docs/THREAT-MODEL.md) |
 | Change it | [Contributing](CONTRIBUTING.md) · [testing](docs/TESTING.md) · [extensions](docs/EXTENSIONS.md) |

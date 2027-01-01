@@ -66,6 +66,7 @@ Hydra's admin API and Cerbos cannot check who calls them, so each listens on loo
 | Status or diagnosis that calms or tells too much | What could not be seen is `cannot tell`. Dates come from the certificates. Logs and messages are searched for fixed sentences and never shown. **Remains:** the right to read Secrets for the certificates includes their keys, and `ssoctl` only refrains from asking for them | U2-7 |
 | Finding out which applications exist | Whoever opens an application that is off, removed or unknown sees one page. **Remains:** that page hides nothing from somebody who looks closer. The issuer names its error in the address, and a silent request is answered to the application only if it is known. Client IDs are not secrets. |
 | Exposed private API | Isolated networks and workload certificates | B02 |
+| Metrics that tell too much, or a new way in | Off by default. A port, a certificate and a network rule of their own, and one page behind them. Labels are words of the program only. **Remains:** a reader learns how much the service is used, and when | U3-2, U3-3 |
 | A wrong, broken or expired certificate takes the place of a working one | Checked before use: key, dates, names, signature. nginx tests its configuration, looks at what it then serves, and goes back if that is wrong. The login service tries the database before it ends, except when the private CA has another key. The copies of the keys are in memory only. **Remains:** whoever can write these Secrets can replace them with good ones of their own, as before | U2-8 |
 | A leaked certificate goes on working | There is no list of revoked ones. The guide replaces the private CA and restarts everything at once. The certificates of a year are long for an unnoticed leak | U2-8 |
 | Disclosure of secrets or personal data | Tests that search the logs, audit access for owners only, change records deleted with age | A04–A05 |
@@ -87,6 +88,6 @@ The service logs the matched route, status, duration and correlation ID, never t
 
 ## Not built yet
 
-- Metrics and alerts. Watch the logs and the audit log for owner recovery, repeated sign-in failures, unavailable policy decisions and failed sign-outs.
+- Metrics of other parts than the login service, and of what an operator does. Watch the audit log for owner recovery.
 - Export of the audit log. Its append-only rights do not protect against a database administrator.
 - Replacing the password key, or Hydra's system secret, while keeping what they protect.

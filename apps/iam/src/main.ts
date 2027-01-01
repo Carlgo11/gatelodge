@@ -1,5 +1,11 @@
 import { join } from "node:path";
-import { databaseCa, endBy, endForNewCertificates, readCertificates } from "./certificates.ts";
+import {
+  certificateEnds,
+  databaseCa,
+  endBy,
+  endForNewCertificates,
+  readCertificates,
+} from "./certificates.ts";
 import {
   configuredApplications,
   enabledMethods,
@@ -9,9 +15,11 @@ import {
   workloadTls,
 } from "./config.ts";
 import { assertUnprivileged, connectDatabase, dropAmbientDatabaseSettings } from "./database.ts";
+import { signOutStates } from "./directory.ts";
 import { createInternalApp } from "./internal/app.ts";
 import { hydraIssuer } from "./issuer.ts";
 import { unfinishedApplications } from "./lifecycle.ts";
+import { counted, createMetrics } from "./metrics.ts";
 import { requireMatchingKey, Vault } from "./passwords.ts";
 import { cerbosEvaluator, noticing } from "./policy.ts";
 import { askAtStart } from "./policy-questions.ts";
@@ -85,7 +93,7 @@ const app = createApp({
   script,
   brand,
   ...(vault ? { vault } : {}),
-  log,
+  log: counted("sign-in", log),
 });
 let portal: ReturnType<typeof createPortal> | undefined;
 if (config.portal) {
@@ -125,7 +133,7 @@ if (config.portal) {
             ),
           },
     script: await bundled("portal/client.ts"),
-    log,
+    log: counted("portal", log),
   });
 }
 /** Two apps that share nothing but this line, so a login route never answers on the admin host. */
@@ -139,7 +147,7 @@ const internal = createInternalApp({
   config,
   context: { ...context, sql: checks },
   policy,
-  log,
+  log: counted("private api", log),
 });
 if (config.trustedProxies.length === 0)
   log({
@@ -165,6 +173,26 @@ const internalServer = Bun.serve({
   maxRequestBodySize: 16 * 1024,
   fetch: (request) => internal.fetch(request),
 });
+// The third port, for the proxy to offer to a monitoring system and to nobody else.
+const metricsServer = config.metrics
+  ? Bun.serve({
+      hostname: "127.0.0.1",
+      port: 3002,
+      development: false,
+      maxRequestBodySize: 0,
+      fetch: createMetrics(
+        {
+          startedAt,
+          get policies() {
+            return { answeredAt: noticed.answeredAt(), failedAt: noticed.failedAt() };
+          },
+          certificates: certificateEnds(certificates),
+          signOuts: () => signOutStates(context),
+        },
+        systemRuntime,
+      ),
+    })
+  : undefined;
 if (closed.length > 0)
   log({
     warning:
@@ -202,7 +230,7 @@ const stop = async () => {
   if (stopping.signal.aborted) return;
   stopping.abort();
   endBy(log);
-  await Promise.all([server.stop(), internalServer.stop()]);
+  await Promise.all([server.stop(), internalServer.stop(), metricsServer?.stop()]);
   await Promise.all([sql.close(), checks.close()]);
   process.exit(0);
 };

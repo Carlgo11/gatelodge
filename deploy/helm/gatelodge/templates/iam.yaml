@@ -8,6 +8,9 @@ spec:
   ports:
     - { name: browser, port: 8446 }
     - { name: checks, port: 8447 }
+    {{- if .Values.metrics.enabled }}
+    - { name: metrics, port: 8448 }
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -26,7 +29,7 @@ spec:
         {{- include "sso.labels" (list . "iam") | nindent 8 }}
       annotations:
         # The configuration is read at startup.
-        checksum/config: {{ printf "%s%s%s%s%s%s" (include "sso.iam.json" .) (include "sso.applications.json" .) (include "sso.policies" .) (pick .Values.branding "logo" "logoDark" | toJson) (.Files.Get "files/nginx/iam.conf") (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
+        checksum/config: {{ printf "%s%s%s%s%s%s" (include "sso.iam.json" .) (include "sso.applications.json" .) (include "sso.policies" .) (pick .Values.branding "logo" "logoDark" | toJson) (printf "%s%s" (.Files.Get "files/nginx/iam.conf") (.Files.Get "files/nginx/metrics.conf")) (.Files.Get "files/nginx/certificates.sh") | sha256sum }}
     spec:
       {{- include "sso.pod" . | nindent 6 }}
       containers:

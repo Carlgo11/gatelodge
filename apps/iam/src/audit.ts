@@ -1,4 +1,5 @@
 import { correlation } from "./correlation.ts";
+import { countEvent } from "./metrics.ts";
 import { after, type Context, MINUTE, Refused, type Tx } from "./runtime.ts";
 
 export type Actor =
@@ -81,6 +82,7 @@ export async function audit(tx: Tx, event: AuditEvent): Promise<void> {
       ${event.actor.kind === "principal" ? event.actor.id : null}, ${event.targetId ?? null},
       ${event.outcome ?? "success"}, ${event.reason ?? null},
       ${event.correlationId ?? correlation()}, ${JSON.stringify(details)}::text::jsonb)`;
+  countEvent(event);
 }
 
 /**
@@ -109,7 +111,8 @@ export async function auditRefusal<T>(
             AND actor_kind = ${actor.kind} AND reason_code = ${error.code}
             AND actor_id IS NOT DISTINCT FROM ${actor.kind === "principal" ? actor.id : null}::uuid
             AND details->>'client' IS NOT DISTINCT FROM ${details?.client ?? null}::text`;
-        if (recent.refusals >= REFUSALS_PER_MINUTE) return;
+        if (recent.refusals >= REFUSALS_PER_MINUTE)
+          return countEvent({ ...event, outcome: "denied" });
         await audit(tx, { ...event, at, outcome: "denied", reason: error.code });
       });
     throw error;

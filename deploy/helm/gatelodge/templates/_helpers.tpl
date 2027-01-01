@@ -293,6 +293,9 @@ the port and names of the certificate that callers check. */}}
 {{- if .Values.passwords.enabled -}}
   {{- $_ := set $config "passwords" (dict "keyFile" "/run/sso/secrets/password-key") -}}
 {{- end -}}
+{{- if .Values.metrics.enabled -}}
+  {{- $_ := set $config "metrics" true -}}
+{{- end -}}
 {{- toPrettyJson $config -}}
 {{- end }}
 {{- define "sso.applications.json" -}}

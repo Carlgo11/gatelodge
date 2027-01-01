@@ -46,23 +46,32 @@ export interface Overview {
   done: { application: boolean; group: boolean; person: boolean; session: boolean };
   recent: Pick<AuditRow, "type" | "at" | "actor" | "target" | "details">[];
 }
+/** Sign-outs that the issuer has not confirmed. Of those that wait, the newest thousand messages count. */
+async function countSignOuts(tx: Tx): Promise<{ waiting: number; failed: number }> {
+  const [sent] = await tx<[{ waiting: number; failed: number }]>`
+    SELECT (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM iam.deliveries
+        WHERE failed_at IS NOT NULL) AS failed,
+      -- Each is sent twice, and one of them is enough.
+      (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM (
+          SELECT * FROM iam.deliveries WHERE NOT delivered AND failed_at IS NULL
+          ORDER BY created_at DESC LIMIT 1000) d
+        WHERE NOT EXISTS (SELECT 1 FROM iam.deliveries s WHERE s.principal = d.principal
+          AND s.created_at = d.created_at AND s.work = d.work AND s.delivered)) AS waiting`;
+  return sent;
+}
+/** For the metrics, which belong to nobody. Says how many, and nothing about whom. */
+export const signOutStates = (context: Context) =>
+  context.sql.begin("read only", async (tx) => {
+    await tx`SET LOCAL statement_timeout = '2s'`;
+    return countSignOuts(tx);
+  });
 export const showOverview = (context: Context, reference: string): Promise<Overview> =>
   asOwner(context, reference, async (tx, now, { principalId }) => {
     await tx`SET LOCAL statement_timeout = '5s'`;
-    const [facts] = await tx<
-      [Pick<Overview, "keys" | "needed" | "owners" | "done"> & { waiting: number; failed: number }]
-    >`
+    const [facts] = await tx<[Pick<Overview, "keys" | "needed" | "owners" | "done">]>`
       SELECT iam.usable_keys(${principalId})::int AS keys, iam.needed_owner_keys()::int AS needed,
         (SELECT count(*)::int FROM iam.owners o JOIN iam.principals p ON p.id = o.principal_id
           WHERE p.state = 'active') AS owners,
-        (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM iam.deliveries
-          WHERE failed_at IS NOT NULL) AS failed,
-        -- Each is sent twice, and one of them is enough.
-        (SELECT count(DISTINCT (event_type, principal, work, created_at))::int FROM (
-            SELECT * FROM iam.deliveries WHERE NOT delivered AND failed_at IS NULL
-            ORDER BY created_at DESC LIMIT 1000) d
-          WHERE NOT EXISTS (SELECT 1 FROM iam.deliveries s WHERE s.principal = d.principal
-            AND s.created_at = d.created_at AND s.work = d.work AND s.delivered)) AS waiting,
         -- Also what is over, or a running installation would be new again.
         jsonb_build_object(
           'application', EXISTS (SELECT 1 FROM iam.applications
@@ -89,11 +98,10 @@ export const showOverview = (context: Context, reference: string): Promise<Overv
       WHERE e.outcome = 'success' AND e.event_type ~
         '^(application|grant|group|installation|invitation|membership|owner|principal|revocation)[.]|^access[.](given|ended)$'
       ORDER BY e.sequence DESC LIMIT 5`;
-    const { waiting, failed, ...rest } = facts;
     return {
-      ...rest,
+      ...facts,
       at: now,
-      sent: { waiting, failed },
+      sent: await countSignOuts(tx),
       applications: [...applications],
       recent: [...recent],
     };
